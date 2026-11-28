@@ -16,6 +16,8 @@ A Windows 11 host spike used a standard user token and a disposable, initially d
 
 The lab CLI also saved a plan for a separate native fixture, rejected piped confirmation with exit 6, and left the enabled flag and exact definition unchanged. A fresh `status` created no journal. After planning, status read the restricted journal successfully. SQLite tests cover durable prepare after reopen, consumed plans, pending-operation admission, readback, and atomic rollback when prepare runs out of space.
 
+An opt-in native adapter test rejected an expired intent, disabled the disposable task, verified readback, and restored the original raw task XML and enabled flag. The host test fixture was removed. This test exercises the adapter directly. The interactive workflow still needs the isolated VM gate.
+
 An isolated Windows VM must still verify an actual logon, functional behavior, exact consent and expiry, duplicate and concurrent requests, interruption at each journal boundary, storage failures, and verified undo. Publish the read-only preview before a recovery release. See Microsoft's [task enabled property](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-put_enabled), [security descriptor API](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-getsecuritydescriptor), and [task security contexts](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks).
 
 ## Run the lab in a Windows VM
@@ -35,3 +37,10 @@ $exe = ".\target\debug\unfalter.exe"
 ```
 
 Replace the angle-bracket placeholders with the IDs from the previous command. Both apply and undo require the exact confirmation shown in the terminal. The journal is stored in the Windows Local AppData known folder under `UnfalterRecoveryLab`, separate from diagnostic history. Remove the disposable task after testing. Recovery outputs carry local task identifiers and belong with the lab evidence.
+
+With an enabled disposable fixture in place, the optional native adapter test can verify expiry and the exact flag round trip without waiting for logon.
+
+```powershell
+$env:UNFALTER_TEST_RECOVERY_TARGET = $task
+cargo test --locked -p unfalter-cli --features recovery-lab --bin unfalter native_fixture_round_trips -- --ignored
+```

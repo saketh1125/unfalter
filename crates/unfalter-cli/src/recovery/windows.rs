@@ -59,6 +59,12 @@ pub(super) fn change(intent: &Intent) -> Result<(), Error> {
             if live != intent.before {
                 return Err(Error::Changed);
             }
+            if !intent.is_current(
+                &intent.requester,
+                time::OffsetDateTime::now_utc().unix_timestamp(),
+            ) {
+                return Err(Error::Expired);
+            }
             let flag = if intent.intended_enabled() {
                 VARIANT_TRUE
             } else {
@@ -232,5 +238,40 @@ fn native_error(error: windows::core::Error) -> Error {
         Error::Denied
     } else {
         Error::Native
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use unfalter_core::recovery::{PLAN_LIFETIME_SECONDS, Readback};
+
+    #[test]
+    #[ignore = "requires a disposable native Task Scheduler fixture"]
+    fn native_fixture_round_trips_only_the_enabled_flag_and_rejects_expiry() {
+        let owner = requester().unwrap();
+        let target = std::env::var("UNFALTER_TEST_RECOVERY_TARGET")
+            .expect("set the disposable lab fixture path explicitly");
+        let before = inspect(&owner, &target).unwrap();
+        assert!(before.enabled);
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        let expired = Intent::new(
+            "0".repeat(32),
+            before.clone(),
+            None,
+            now - PLAN_LIFETIME_SECONDS,
+        )
+        .unwrap();
+        assert!(matches!(change(&expired), Err(Error::Expired)));
+        assert_eq!(inspect(&owner, &target).unwrap(), before);
+
+        let apply = Intent::new("a".repeat(32), before.clone(), None, now).unwrap();
+        change(&apply).unwrap();
+        let after = inspect(&owner, &target).unwrap();
+        assert_eq!(apply.reconcile(Some(&after)), Readback::Verified);
+
+        let undo = Intent::new("b".repeat(32), after, Some(apply.id), now).unwrap();
+        change(&undo).unwrap();
+        assert_eq!(inspect(&owner, &target).unwrap(), before);
     }
 }
