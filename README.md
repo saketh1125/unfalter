@@ -43,7 +43,7 @@ unfalter schedule enable
 unfalter schedule disable
 ```
 
-`enable` registers a current-user job in Windows Task Scheduler or a user systemd timer on Linux. `disable` removes that registration. The job uses one-shot collection, a five-minute trigger, and a 15-second execution limit. It does not wake the computer. The collector checks for an eligible user session and skips if the latest saved sample is less than five minutes old on AC or 15 minutes old on battery or unknown power. An overlapping collection also skips.
+`enable` registers a current-user job in Windows Task Scheduler or a user systemd timer on Linux. `disable` removes that registration. The job uses one-shot collection, a five-minute trigger, and a 15-second execution limit. It does not wake the computer. The collector checks for an eligible user session and skips if the latest saved sample is less than five minutes old on AC or 15 minutes old on battery or unknown power. An overlapping collection also skips. `schedule status --json` and `status --json` report persisted scheduled launch and skip telemetry when local history exists.
 
 ## Calibrate and evaluate CPU baselines
 
@@ -55,7 +55,7 @@ unfalter benchmark --tier quick --json
 
 `calibrate` runs five repeats of the versioned `cpu.quick` workload (`fixed-mix-150m-v1`) using a monotonic clock under unprivileged safety gates (cancellation, 30-second repeat-set budget, power-source transition, heavy external CPU contention, and thermal safety limits when exposed). A single eligible calibration session starts a `PROVISIONAL` candidate; promotion to a frozen `VALIDATED` reference requires three eligible calibration sessions on separate UTC dates with matching hardware epoch, workload version/config, OS family, power source, profile, and cache mode. Use `--recalibrate` to start a replacement candidate while keeping the active validated reference intact until the replacement validates.
 
-`benchmark --tier quick` evaluates the current context against a compatible active reference without altering the frozen reference. Three eligible evaluation sessions on separate UTC dates above `max(10%, 3 * scaled MAD / M)` emit `CPU-001` (`MEASURED_REGRESSION`); a normal eligible evaluation resets the streak and resolves an open finding, while ineligible runs do not count and streaks expire after 30 days. Missing thermal coverage is recorded explicitly and lowers finding confidence. Existing v1 SQLite history databases are backed up and verified before migrating to v2.
+`benchmark --tier quick` evaluates the current context against a compatible active reference without altering the frozen reference. Three eligible evaluation sessions on separate UTC dates above `max(10%, 3 * scaled MAD / M)` emit `CPU-001` (`MEASURED_REGRESSION`); a normal eligible evaluation resets the streak and resolves an open finding, while ineligible runs do not count and streaks expire after 30 days. Missing thermal coverage is recorded explicitly and lowers finding confidence. Existing v1 and v2 SQLite history databases are backed up and verified before migrating to v3.
 
 ## JSON contract
 
@@ -75,7 +75,7 @@ cargo deny --locked check advisories licenses
 
 The last command requires `cargo-deny`. CI checks advisories and licenses for both target dependency graphs.
 
-The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json`. Native CLI tests exercise live system-volume evidence and verify that a check leaves its state directories empty.
+The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets, plus archive, CycloneDX 1.5 SBOM, SHA-256 checksum, and offline install/uninstall verification via `packaging/package.py`. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json` and `tests/fixtures/baseline-maturity.json`, and preview docs live in `SECURITY.md` and `docs/`. Native CLI tests exercise live system-volume evidence and verify that `check` and `status` leave empty state directories unchanged.
 
 ### Platform coverage
 
@@ -92,7 +92,7 @@ Native Linux runs on physical hardware were verified on Fedora 45 (x86_64, Intel
 - **Scheduler**: `schedule enable`, `schedule disable`, and `schedule status` verified. System-provided service drop-ins (e.g. Fedora's `/usr/lib/systemd/user/service.d/10-timeout-abort.conf`) are now correctly ignored rather than treated as a user conflict.
 - **Calibration**: `cpu.quick` median ~123 ms on this hardware; eligible context, thermal coverage, and baseline maturity progression verified.
 
-Ubuntu LTS hardware validation and Linux recovery remain pending.
+Physical Ubuntu LTS hardware validation is deferred to the later device matrix, and Linux recovery remains separately gated after the initial Windows recovery action.
 
 For device validation, run `unfalter check --json` as a standard user and record the OS version, source, quality, and reference result. On Linux, compare the volume observations with `df -B1 -P /` and compare each reported battery capacity pair with matched design and full-charge values in the same unit. A machine without a battery verifies coverage reporting. A physical device with a supported battery verifies the capacity readings.
 
