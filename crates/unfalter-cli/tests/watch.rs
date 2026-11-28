@@ -1,5 +1,3 @@
-#![cfg(feature = "experimental-watch")]
-
 use std::process::Command;
 
 use serde_json::Value;

@@ -218,9 +218,26 @@ def verify_offline_install_uninstall(
             for line in run("--help").splitlines()
             if line.startswith("  ") and line.split()
         }
-        unexpected = commands & {"plan", "apply", "undo", "recover", "watch"}
+        unexpected = commands & {"plan", "apply", "undo", "recover"}
         if unexpected:
-            raise RuntimeError(f"experimental commands in preview: {sorted(unexpected)}")
+            raise RuntimeError(
+                f"developer-only recovery commands in release binary: {sorted(unexpected)}"
+            )
+        for required_cmd in (
+            "check",
+            "watch",
+            "collect",
+            "calibrate",
+            "benchmark",
+            "status",
+            "schedule",
+            "report",
+            "export",
+        ):
+            if required_cmd not in commands:
+                raise RuntimeError(
+                    f"missing expected CLI command {required_cmd!r} in --help: {sorted(commands)}"
+                )
 
         check_json = json.loads(run("check", "--json"))
         if check_json.get("schema_version") != 1 or check_json.get("status") not in (
@@ -241,8 +258,42 @@ def verify_offline_install_uninstall(
         ) is not False:
             raise RuntimeError(f"unexpected status output: {status_json}")
 
+        watch_proc = subprocess.run(
+            [str(exe), "watch", "--duration", "1", "--json"],
+            env=env,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        watch_lines = [line for line in watch_proc.stdout.splitlines() if line.strip()]
+        if not watch_lines:
+            raise RuntimeError(
+                f"watch emitted no JSON lines (rc={watch_proc.returncode}): {watch_proc.stderr}"
+            )
+        watch_json = json.loads(watch_lines[0])
+        if watch_json.get("schema_version") != 1:
+            raise RuntimeError(f"unexpected watch schema_version: {watch_json}")
+        if watch_proc.returncode == 0:
+            if watch_json.get("status") != "ok" or watch_json["data"].get("quality") != "VALID":
+                raise RuntimeError(f"unexpected watch response: {watch_json}")
+            if watch_json["data"].get("metric_id") not in (
+                "windows.memory.available_bytes",
+                "linux.memory.psi.some.avg10",
+            ):
+                raise RuntimeError(f"unexpected watch metric_id: {watch_json}")
+        elif watch_proc.returncode in (3, 4):
+            if watch_json.get("status") != "error" or watch_json.get("error", {}).get(
+                "code"
+            ) not in ("PERMISSION_DENIED", "UNSUPPORTED"):
+                raise RuntimeError(f"unexpected watch error response: {watch_json}")
+        else:
+            raise RuntimeError(
+                f"watch failed with exit {watch_proc.returncode}: {watch_proc.stdout} {watch_proc.stderr}"
+            )
+
         if any(state_root.iterdir()):
-            raise RuntimeError("offline check/status unexpectedly wrote state")
+            raise RuntimeError("offline check/status/watch unexpectedly wrote state")
 
         collected = json.loads(run("collect", "--tier", "light", "--json"))
         exported = json.loads(run("export", "--json"))
@@ -258,14 +309,14 @@ def verify_offline_install_uninstall(
         shutil.rmtree(install_root)
         if install_root.exists():
             raise RuntimeError("offline uninstall failed to remove install root")
-        print("Verified preview commands, Machine Check, offline reports, history and uninstall")
+        print("Verified CLI commands, Machine Check, watch, offline reports, history and uninstall")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", required=True)
     parser.add_argument("--binary", required=True, type=pathlib.Path)
-    parser.add_argument("--version", default="0.1.0")
+    parser.add_argument("--version", default="0.2.0")
     parser.add_argument("--out-dir", required=True, type=pathlib.Path)
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()

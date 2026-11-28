@@ -3,7 +3,7 @@
   <Package
     Name="Unfalter"
     Manufacturer="Unfalter Contributors"
-    Version="0.1.0.0"
+    Version="0.2.0.0"
     UpgradeCode="9f7a8b42-4f4c-4c8d-9d25-6f9c71e2a101"
     Scope="perUser">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Unfalter is already installed." />

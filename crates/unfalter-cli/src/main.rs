@@ -17,7 +17,6 @@ mod recovery;
 mod report;
 mod scheduler;
 mod store;
-#[cfg(feature = "experimental-watch")]
 mod watch;
 
 #[derive(Parser)]
@@ -40,7 +39,6 @@ enum Command {
         html: bool,
     },
     /// Watch foreground system memory measurements. Writes to stdout only.
-    #[cfg(feature = "experimental-watch")]
     Watch {
         #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u16).range(1..=600))]
         duration: u16,
@@ -190,7 +188,6 @@ fn run() -> io::Result<u8> {
         #[cfg(feature = "recovery-lab")]
         Command::Recovery(command) => recovery::run(command, &request_id),
         Command::Check { json, html } => check(&request_id, now, json, html),
-        #[cfg(feature = "experimental-watch")]
         Command::Watch { duration, json } => watch::run(&request_id, duration, json),
         Command::Collect {
             tier,

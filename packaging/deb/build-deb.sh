@@ -29,9 +29,9 @@ Priority: optional
 Architecture: amd64
 Maintainer: Unfalter Contributors <https://github.com/saketh1125/unfalter>
 License: GPL-3.0-or-later
-Description: Local-first system longevity utility (read-only preview)
- Inspects system volume space, battery capacity, local history, and
- bounded CPU calibration baselines without requiring root privileges.
+Description: Local-first system longevity utility
+ Inspects system volume space, battery capacity, foreground memory, local
+ history, and bounded CPU calibration baselines without requiring root.
 EOF
 
 mkdir -p "$OUT_DIR"

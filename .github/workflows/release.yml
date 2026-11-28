@@ -1,10 +1,10 @@
-name: Read-Only Preview Release
+name: Release
 
 on:
   workflow_dispatch:
   push:
     tags:
-      - 'v0.1.0-preview.*'
+      - 'v0.2.*'
 
 permissions:
   contents: read
@@ -28,20 +28,44 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - run: cargo build --locked --release --workspace --no-default-features --target ${{ matrix.target }}
-      - run: python packaging/package.py --target ${{ matrix.target }} --binary ${{ matrix.binary }} --out-dir dist/${{ matrix.target }} --verify
+      - run: cargo build --locked --release --workspace --target ${{ matrix.target }}
+      - run: python packaging/package.py --target ${{ matrix.target }} --binary ${{ matrix.binary }} --version 0.2.0 --out-dir dist/${{ matrix.target }} --verify
         if: runner.os == 'Windows'
       - run: |
           set -euo pipefail
-          python3 packaging/package.py --target ${{ matrix.target }} --binary ${{ matrix.binary }} --out-dir dist/${{ matrix.target }} --verify
-          bash packaging/deb/build-deb.sh 0.1.0 ${{ matrix.binary }} dist/${{ matrix.target }}
+          python3 packaging/package.py --target ${{ matrix.target }} --binary ${{ matrix.binary }} --version 0.2.0 --out-dir dist/${{ matrix.target }} --verify
+          bash packaging/deb/build-deb.sh 0.2.0 ${{ matrix.binary }} dist/${{ matrix.target }}
           trap 'sudo dpkg --remove unfalter' EXIT
-          sudo dpkg --install "dist/${{ matrix.target }}/unfalter_0.1.0_amd64.deb"
+          sudo dpkg --install "dist/${{ matrix.target }}/unfalter_0.2.0_amd64.deb"
           export XDG_STATE_HOME="$RUNNER_TEMP/deb-check-state"
           mkdir "$XDG_STATE_HOME"
+          /usr/bin/unfalter --help > "$RUNNER_TEMP/unfalter-deb-help.txt"
+          grep -qE '^\s+watch\b' "$RUNNER_TEMP/unfalter-deb-help.txt"
+          ! grep -qE '^\s+(plan|apply|undo|recover)\b' "$RUNNER_TEMP/unfalter-deb-help.txt"
           /usr/bin/unfalter check --json | python3 -c 'import json, sys; assert json.load(sys.stdin)["status"] in ("ok", "partial")'
           /usr/bin/unfalter check --html > "$RUNNER_TEMP/unfalter-deb-report.html"
           grep -q 'Unfalter Machine Check' "$RUNNER_TEMP/unfalter-deb-report.html"
+          python3 - <<'EOF'
+          import json
+          import subprocess
+
+          proc = subprocess.run(
+              ["/usr/bin/unfalter", "watch", "--duration", "1", "--json"],
+              capture_output=True,
+              text=True,
+              timeout=20,
+          )
+          record = json.loads(proc.stdout.splitlines()[0])
+          assert record["schema_version"] == 1, record
+          if proc.returncode == 0:
+              assert record["status"] == "ok", record
+              assert record["data"]["metric_id"] == "linux.memory.psi.some.avg10", record
+          elif proc.returncode in (3, 4):
+              assert record["status"] == "error", record
+              assert record["error"]["code"] in ("PERMISSION_DENIED", "UNSUPPORTED"), record
+          else:
+              raise AssertionError((proc.returncode, proc.stdout, proc.stderr))
+          EOF
           test -z "$(ls -A "$XDG_STATE_HOME")"
           sudo dpkg --remove unfalter
           trap - EXIT
@@ -50,13 +74,13 @@ jobs:
         if: runner.os == 'Linux'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: unfalter-preview-${{ matrix.target }}
+          name: unfalter-release-${{ matrix.target }}
           path: dist/${{ matrix.target }}/
           if-no-files-found: error
 
   publish:
-    name: Verify signature and publish prerelease
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v0.1.0-preview.')
+    name: Verify signature and publish release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v0.2.') && !contains(github.ref_name, '-')
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -69,19 +93,19 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: unfalter-preview-*
+          pattern: unfalter-release-*
           path: release-inputs
       - name: Verify matrix artifacts and assemble checksum manifest
         run: |
           set -euo pipefail
-          windows=release-inputs/unfalter-preview-x86_64-pc-windows-msvc
-          linux=release-inputs/unfalter-preview-x86_64-unknown-linux-gnu
+          windows=release-inputs/unfalter-release-x86_64-pc-windows-msvc
+          linux=release-inputs/unfalter-release-x86_64-unknown-linux-gnu
           (cd "$windows" && sha256sum --check --strict SHA256SUMS)
           (cd "$linux" && sha256sum --check --strict SHA256SUMS)
           mkdir publish
-          cp "$windows"/unfalter-0.1.0-x86_64-pc-windows-msvc.{zip,cdx.json} publish/
-          cp "$linux"/unfalter-0.1.0-x86_64-unknown-linux-gnu.{tar.gz,cdx.json} publish/
-          cp "$linux"/unfalter_0.1.0_amd64.deb publish/
+          cp "$windows"/unfalter-0.2.0-x86_64-pc-windows-msvc.{zip,cdx.json} publish/
+          cp "$linux"/unfalter-0.2.0-x86_64-unknown-linux-gnu.{tar.gz,cdx.json} publish/
+          cp "$linux"/unfalter_0.2.0_amd64.deb publish/
           (cd publish && sha256sum unfalter* > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         id: attest
@@ -99,5 +123,5 @@ jobs:
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-ref "$GITHUB_REF"
           gh release create "$GITHUB_REF_NAME" publish/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false --title "Unfalter ${GITHUB_REF_NAME#v}" \
-            --notes-file docs/preview-release.md
+            --verify-tag --title "Unfalter ${GITHUB_REF_NAME#v}" \
+            --notes-file docs/releases/v0.2.0.md

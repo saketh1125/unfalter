@@ -30,9 +30,9 @@ jobs:
       - run: cargo test --locked --workspace --target ${{ matrix.target }}
       - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }}
       - run: cargo build --locked --release --workspace --target ${{ matrix.target }}
-      - run: python packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter.exe --out-dir target/pkg-verify --verify
+      - run: python packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter.exe --version 0.2.0 --out-dir target/pkg-verify --verify
         if: runner.os == 'Windows'
-      - run: python3 packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter --out-dir target/pkg-verify --verify
+      - run: python3 packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter --version 0.2.0 --out-dir target/pkg-verify --verify
         if: runner.os == 'Linux'
 
   dependency-checks:

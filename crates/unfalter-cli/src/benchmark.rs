@@ -214,7 +214,7 @@ fn run_session(
                 4,
                 Failure::new(
                     "UNSUPPORTED_TIER",
-                    "Only the quick CPU benchmark tier is supported in the preview.",
+                    "Only the quick CPU benchmark tier is supported.",
                 ),
             ),
             &[],

@@ -1,16 +1,16 @@
 Name:           unfalter
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
-Summary:        Local-first system longevity utility (read-only preview)
+Summary:        Local-first system longevity utility
 License:        GPL-3.0-or-later
 URL:            https://github.com/saketh1125/unfalter
 
 ExclusiveArch:  x86_64
 
 %description
-Unfalter inspects current system volume and battery conditions, maintains
-opt-in local SQLite history, and supports bounded manual CPU calibration
-without requiring elevated privileges.
+Unfalter inspects current system volume and battery conditions, watches
+foreground memory conditions, maintains opt-in local SQLite history, and
+supports bounded manual CPU calibration without requiring elevated privileges.
 
 %install
 mkdir -p %{buildroot}%{_bindir}
