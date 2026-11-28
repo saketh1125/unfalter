@@ -39,7 +39,7 @@ enum Command {
         #[arg(long)]
         html: bool,
     },
-    /// Observe foreground system memory pressure. Writes to stdout only.
+    /// Watch foreground system memory measurements. Writes to stdout only.
     #[cfg(feature = "experimental-watch")]
     Watch {
         #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u16).range(1..=600))]

@@ -4,8 +4,14 @@ use crate::{Failure, command_error};
 
 #[cfg(target_os = "linux")]
 mod linux;
-
 #[cfg(target_os = "linux")]
+use self::linux as native;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use self::windows as native;
+
+#[cfg(any(target_os = "linux", windows))]
 use {
     crate::{Payload, platform, write_json},
     serde::Serialize,
@@ -16,19 +22,13 @@ use {
     unfalter_core::{Observation, Quality},
 };
 
-#[cfg(target_os = "linux")]
-const METRIC_ID: &str = "linux.memory.psi.some.avg10";
-#[cfg(target_os = "linux")]
-const SOURCE: &str = "linux.proc_pressure_memory";
-#[cfg(target_os = "linux")]
-const INTERVAL_SECONDS: u8 = 10;
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[derive(Serialize)]
 struct Sample {
     #[serde(flatten)]
     observation: Observation,
-    interval_seconds: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interval_seconds: Option<u8>,
 }
 
 pub(super) fn run(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
@@ -44,25 +44,25 @@ pub(super) fn run(request_id: &str, duration: u16, json: bool) -> io::Result<u8>
         );
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     {
-        run_linux(request_id, duration, json)
+        sample_until_deadline(request_id, duration, json)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     command_error(
         request_id,
         json,
         (
             4,
-            Failure::new("UNSUPPORTED", "Memory pressure watch requires Linux PSI."),
+            Failure::new("UNSUPPORTED", "Memory watch requires Windows or Linux."),
         ),
         &[],
     )
 }
 
-#[cfg(target_os = "linux")]
-fn run_linux(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
+#[cfg(any(target_os = "linux", windows))]
+fn sample_until_deadline(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let _guard = platform::install_cancel_guard(Arc::clone(&cancel_flag));
     let cadence = Duration::from_secs(1);
@@ -92,19 +92,19 @@ fn run_linux(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
         let sampled_at_utc = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .map_err(io::Error::other)?;
-        let (quality, value, reason) = match linux::memory_pressure() {
+        let (quality, value, reason) = match native::sample() {
             Ok(value) => (Quality::Valid, Some(value), None),
             Err(error) => (error.quality, None, Some(error.reason)),
         };
         let observation = Observation {
-            id: format!("memory-pressure-{sample_number}"),
-            metric_id: METRIC_ID.into(),
+            id: format!("memory-{sample_number}"),
+            metric_id: native::METRIC_ID.into(),
             entity_id: "system".into(),
             sampled_at_utc,
-            source: SOURCE.into(),
+            source: native::SOURCE.into(),
             quality,
             capability: quality.into(),
-            unit: "percent".into(),
+            unit: native::UNIT.into(),
             value,
             numerator: None,
             denominator: None,
@@ -117,18 +117,18 @@ fn run_linux(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
                     3,
                     Failure::new(
                         "PERMISSION_DENIED",
-                        "Permission denied for the Linux PSI source.",
+                        "Permission denied for the native memory source.",
                     ),
                 ),
                 Quality::Absent | Quality::Unsupported => (
                     4,
-                    Failure::new("UNSUPPORTED", "The Linux PSI source is unavailable."),
+                    Failure::new("UNSUPPORTED", "The native memory source is unsupported."),
                 ),
                 _ => (
                     7,
                     Failure::new(
                         "NO_USABLE_EVIDENCE",
-                        "The Linux PSI source did not yield a usable measurement.",
+                        "The native memory source did not yield a usable measurement.",
                     ),
                 ),
             };
@@ -141,15 +141,17 @@ fn run_linux(request_id: &str, duration: u16, json: bool) -> io::Result<u8> {
                 "ok",
                 Payload::Data(&Sample {
                     observation,
-                    interval_seconds: INTERVAL_SECONDS,
+                    interval_seconds: native::INTERVAL_SECONDS,
                 }),
             )?;
         } else {
             let mut output = io::stdout().lock();
             writeln!(
                 output,
-                "{}  Memory PSI (some, {INTERVAL_SECONDS} s): {value:.2}%",
-                observation.sampled_at_utc
+                "{}  {}: {value} {}",
+                observation.sampled_at_utc,
+                native::LABEL,
+                native::UNIT
             )?;
             output.flush()?;
         }

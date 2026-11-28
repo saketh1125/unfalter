@@ -6,8 +6,14 @@ use unfalter_core::{Probe, ProbeError, Quality};
 const MEMORY_PRESSURE: &str = "/proc/pressure/memory";
 const MAX_BYTES: u64 = 1024;
 
+pub(super) const METRIC_ID: &str = "linux.memory.psi.some.avg10";
+pub(super) const SOURCE: &str = "linux.proc_pressure_memory";
+pub(super) const LABEL: &str = "Memory PSI (some, 10 s)";
+pub(super) const UNIT: &str = "percent";
+pub(super) const INTERVAL_SECONDS: Option<u8> = Some(10);
+
 /// System-wide memory stall pressure (`some avg10`), in percent.
-pub(super) fn memory_pressure() -> Probe<f64> {
+pub(super) fn sample() -> Probe<f64> {
     read_pressure(File::open(MEMORY_PRESSURE).map_err(read_error)?)
 }
 

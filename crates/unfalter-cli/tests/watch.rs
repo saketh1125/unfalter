@@ -51,7 +51,26 @@ fn foreground_watch_has_typed_platform_coverage_and_does_not_create_state() {
         Err(error) => panic!("could not inspect native PSI fixture: {error}"),
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(record["status"], "ok");
+        let sample = &record["data"];
+        assert_eq!(sample["metric_id"], "windows.memory.available_bytes");
+        assert_eq!(sample["source"], "windows.global_memory_status_ex");
+        assert_eq!(sample["quality"], "VALID");
+        assert_eq!(sample["unit"], "bytes");
+        assert!(sample.get("interval_seconds").is_none());
+        let bytes = sample["value"].as_f64().unwrap();
+        assert!(bytes >= 0.0);
+        assert_eq!(bytes.fract(), 0.0);
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         assert_eq!(run.status.code(), Some(4));
         assert_eq!(record["error"]["code"], "UNSUPPORTED");
