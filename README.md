@@ -81,7 +81,7 @@ The pull-request workflow defines these checks on Windows and Ubuntu with separa
 
 Machine Check, local history, opt-in scheduling, and manual CPU calibration (`calibrate`, `benchmark --tier quick`, `status`) are implemented for Windows and Linux, with hosted CI passing on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` (VM runtime coverage).
 
-On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`, scheduling registration/removal and direct collector gating were verified, and 30-run collector overhead and `cpu.quick` repeatability were measured. Live Task Scheduler firing over suspend/power transitions remains open for interactive verification.
+On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`, two consecutive live 5-minute Task Scheduler firings on battery (`work_saved` + 15-minute `skipped_not_due`) and clean removal were verified, and unsandboxed 30-run collector overhead and `cpu.quick` repeatability were measured on both AC and battery. Physical sleep/resume and logoff timer verification remain open.
 
 Native Linux runs on physical hardware were verified on Fedora 45 (x86_64, Intel i7-14650HX, kernel 7.3.4-300.fc45):
 
