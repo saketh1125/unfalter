@@ -55,8 +55,8 @@ jobs:
       - name: Check generated desktop contracts
         run: |
           cargo run --locked --quiet -p unfalter-cli --features desktop-contracts \
-            --example export_desktop_contracts > desktop/src/contracts.ts
-          git diff --exit-code -- desktop/src/contracts.ts
+            --example export_desktop_contracts > "$RUNNER_TEMP/unfalter-desktop-contracts.ts"
+          diff -u desktop/src/contracts.ts "$RUNNER_TEMP/unfalter-desktop-contracts.ts"
       - run: npm run tauri -- build --ci --no-sign --target x86_64-unknown-linux-gnu --bundles deb rpm -- --locked
         working-directory: desktop
       - name: Stage packages and checksums
