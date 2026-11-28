@@ -9,6 +9,8 @@ Unfalter Desktop opens to a live local overview. Select a card or a sidebar item
 
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
+The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
+
 ## Build the Windows MSI
 
 Use Node 24.11.0, the workspace Rust toolchain, and a Visual Studio x64 developer shell with the desktop C++ tools. MSI bundling uses WiX and requires the Windows VBScript optional feature. Windows needs the Microsoft Edge WebView2 Runtime. For an offline installation, arrange the Evergreen Standalone Installer for x64 in advance if the laptop lacks WebView2. The MSI uses the system runtime and can download it when online.
@@ -40,8 +42,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.2.0-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.2.0_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.2.1-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.2.1_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

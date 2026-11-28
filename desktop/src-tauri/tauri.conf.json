@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Unfalter",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "io.github.saketh1125.unfalter",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -22,6 +22,7 @@
     "publisher": "Unfalter",
     "shortDescription": "Local system diagnostics",
     "licenseFile": "../../LICENSE",
+    "resources": { "../licenses/Roboto-Mono-OFL.txt": "licenses/Roboto-Mono-OFL.txt" },
     "useLocalToolsDir": true,
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
