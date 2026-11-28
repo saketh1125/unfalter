@@ -79,11 +79,11 @@ The pull-request workflow defines these checks on Windows and Ubuntu with separa
 
 ### Platform coverage
 
-Both Machine Check adapters are implemented. The Windows volume and battery probes have been checked on one physical Windows 11 device against `DriveInfo` and `powercfg`. Linux volume and battery probes passed cross-target linting. Native runs on Fedora and Ubuntu LTS, including a supported physical battery, are pending.
+Machine Check, local history, opt-in scheduling, and manual CPU calibration (`calibrate`, `benchmark --tier quick`, `status`) are implemented for Windows and Linux, with hosted CI passing on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` (VM runtime coverage).
 
-The Linux scheduler adapter is implemented and awaits native systemd verification. Linux recovery remains separately gated after the initial Windows recovery action.
+On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`, scheduling registration/removal and direct collector gating were verified, and 30-run collector overhead and `cpu.quick` repeatability were measured. Live Task Scheduler firing over suspend/power transitions remains open for interactive verification.
 
-The history commands use shared Rust and SQLite code. Native Linux testing of state paths, locking, and saved reports is pending.
+Native Linux runs on physical Fedora and Ubuntu LTS hardware—including `df -B1 -P /` volume cross-checks, supported `power_supply` batteries, `hwmon`/`thermal_zone` calibration sensors, history paths, and `systemd` timer lifecycles—remain pending. Linux recovery remains separately gated after the initial Windows recovery action.
 
 For device validation, run `unfalter check --json` as a standard user and record the OS version, source, quality, and reference result. On Linux, compare the volume observations with `df -B1 -P /` and compare each reported battery capacity pair with matched design and full-charge values in the same unit. A machine without a battery verifies coverage reporting. A physical device with a supported battery verifies the capacity readings.
 
