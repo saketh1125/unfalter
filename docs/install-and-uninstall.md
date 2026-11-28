@@ -17,14 +17,21 @@ Both platforms enforce local WAL-capable filesystems and reject network shares (
 
 ## Offline Installation
 
-1. Verify the artifact checksum against `SHA256SUMS` (and signature when published):
-   - **Linux:** `sha256sum -c SHA256SUMS`
-   - **Windows PowerShell:** `Get-FileHash .\unfalter-*.zip -Algorithm SHA256`
-2. Install from the verified archive or native package:
-   - **Windows (portable zip):** Extract `unfalter.exe` to a fixed local folder (e.g. `%LOCALAPPDATA%\Programs\Unfalter\unfalter.exe`) and optionally add it to your user `PATH`.
-   - **Windows (MSI):** `msiexec /i unfalter-<version>-x86_64.msi`
-   - **Fedora / RPM:** `sudo dnf install ./unfalter-<version>-1.x86_64.rpm` (or place `unfalter` from the tarball in `~/.local/bin/unfalter`).
-   - **Ubuntu / Debian:** `sudo apt install ./unfalter_<version>_amd64.deb` (or place `unfalter` from the tarball in `~/.local/bin/unfalter`).
+1. From the same GitHub Release, download the Windows x86-64 ZIP or Linux x86-64 `tar.gz`. A Debian-format `amd64` package is also available for Ubuntu 24.04. Download `SHA256SUMS` and `SHA256SUMS.sigstore.json` into the same directory. CycloneDX SBOMs are available for both targets.
+2. From that directory, verify the signed checksum manifest with GitHub CLI before trusting any checksums.
+
+   ```sh
+   gh attestation verify SHA256SUMS --repo saketh1125/unfalter --bundle SHA256SUMS.sigstore.json
+   ```
+
+   For fully offline verification, prepare a [trusted root file](https://cli.github.com/manual/gh_attestation_trusted-root) in advance and add `--custom-trusted-root PATH` to the command. The Sigstore attestation authenticates the manifest. The Windows executable and Linux packages have no native code or package signatures.
+3. Check the SHA-256 digest for each downloaded release file you intend to use. Proceed only after the attestation verifies and the digests match.
+   - **Linux** — Run `sha256sum --ignore-missing --check SHA256SUMS` and confirm the exact archive, package, or SBOM you downloaded reports `OK`.
+   - **Windows PowerShell** — Run `Get-FileHash -LiteralPath '.\YOUR-DOWNLOADED-FILENAME' -Algorithm SHA256`, replacing the placeholder with the exact filename. Compare the digest with the `SHA256SUMS` entry for that filename. Hexadecimal letter case may differ.
+4. Install the verified artifact for your platform.
+   - **Windows ZIP** — Extract `unfalter.exe` to a fixed local folder such as `%LOCALAPPDATA%\Programs\Unfalter\` and optionally add that folder to your user `PATH`.
+   - **Linux tarball** — Extract `unfalter` from the archive and place it in `~/.local/bin/`.
+   - **Debian package** — Run `sudo dpkg --install ./YOUR-DOWNLOADED-FILENAME.deb` with the exact package filename from the release.
 
 ## Clean Uninstall (Zero Leftover Jobs)
 
@@ -35,10 +42,9 @@ Both platforms enforce local WAL-capable filesystems and reject network shares (
    ```
    Confirm `"state": "absent"`.
 2. Remove the installed binary or package:
-   - **Windows zip:** Delete `unfalter.exe` from its install directory.
-   - **Windows MSI:** `msiexec /x unfalter-<version>-x86_64.msi` (or Settings → Installed apps).
-   - **RPM:** `sudo dnf remove unfalter`
-   - **DEB:** `sudo apt remove unfalter`
+   - **Windows ZIP** — Delete `unfalter.exe` from its install directory.
+   - **Linux tarball** — Delete `unfalter` from its install directory.
+   - **Debian package** — Run `sudo apt remove unfalter`.
 3. *(Optional)* Remove retained local history if you do not want to keep it:
    - **Windows:** `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Unfalter"`
    - **Linux:** `rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/unfalter"`

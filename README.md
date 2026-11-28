@@ -2,6 +2,8 @@
 
 Unfalter is a local-first system longevity utility for Windows and Linux. Machine Check reads available space on the system volume and battery capacity where supported. It reports current conditions and coverage. `check` runs without administrator access and creates no local history.
 
+Download the packaged read-only preview for Windows or Linux x86-64 from [GitHub Releases](https://github.com/saketh1125/unfalter/releases). The [installation guide](docs/install-and-uninstall.md) covers verifying the download and running it offline.
+
 ## Run Machine Check
 
 With Rustup installed, Cargo uses the toolchain pinned in `rust-toolchain.toml`. Building also requires a native C compiler for bundled SQLite, using MSVC on Windows or a C toolchain on Linux.

@@ -82,7 +82,7 @@ def generate_sbom(target: str, version: str, out_path: pathlib.Path) -> None:
             },
             "properties": [
                 {"name": "unfalter:target", "value": target},
-                {"name": "unfalter:signing", "value": "unsigned-developer-build"},
+                {"name": "unfalter:binary-signing", "value": "unsigned"},
             ],
         },
         "components": components,
@@ -133,7 +133,7 @@ def write_checksums(out_dir: pathlib.Path) -> pathlib.Path:
     for item in sorted(out_dir.iterdir(), key=lambda p: p.name):
         if item.is_file() and item.name != "SHA256SUMS":
             lines.append(f"{sha256_file(item)}  {item.name}")
-    sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sums_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return sums_path
 
 
@@ -166,6 +166,18 @@ def verify_sbom(sbom_path: pathlib.Path) -> None:
             raise ValueError(f"SBOM missing required component: {required}")
 
 
+def verify_offline_report(document: str) -> None:
+    for required in (
+        "<!doctype html>",
+        "<h1>Unfalter Machine Check</h1>",
+        "System volume available space",
+        "default-src 'none'",
+        "</html>",
+    ):
+        if required not in document:
+            raise RuntimeError(f"offline report is missing {required}")
+
+
 def verify_offline_install_uninstall(
     archive: pathlib.Path, binary_name: str
 ) -> None:
@@ -196,20 +208,34 @@ def verify_offline_install_uninstall(
         env["LOCALAPPDATA"] = str(state_root)
         env["XDG_STATE_HOME"] = str(state_root)
 
-        check_out = subprocess.check_output(
-            [str(exe), "check", "--json"], env=env, cwd=tmp_path
-        )
-        check_json = json.loads(check_out.decode("utf-8"))
+        def run(*args: str) -> str:
+            return subprocess.check_output(
+                [str(exe), *args], env=env, cwd=tmp_path, timeout=20
+            ).decode("utf-8")
+
+        commands = {
+            line.split()[0]
+            for line in run("--help").splitlines()
+            if line.startswith("  ") and line.split()
+        }
+        unexpected = commands & {"plan", "apply", "undo", "recover", "watch"}
+        if unexpected:
+            raise RuntimeError(f"experimental commands in preview: {sorted(unexpected)}")
+
+        check_json = json.loads(run("check", "--json"))
         if check_json.get("schema_version") != 1 or check_json.get("status") not in (
             "ok",
             "partial",
         ):
-            raise RuntimeError(f"unexpected check output: {check_json}")
+            raise RuntimeError("unexpected Machine Check response")
+        if not any(
+            item["metric_id"] == "volume.available_ratio" and item["quality"] == "VALID"
+            for item in check_json["data"]["observations"]
+        ):
+            raise RuntimeError("Machine Check did not return valid system volume evidence")
 
-        status_out = subprocess.check_output(
-            [str(exe), "status", "--json"], env=env, cwd=tmp_path
-        )
-        status_json = json.loads(status_out.decode("utf-8"))
+        verify_offline_report(run("check", "--html"))
+        status_json = json.loads(run("status", "--json"))
         if status_json.get("schema_version") != 1 or status_json["data"].get(
             "history_available"
         ) is not False:
@@ -218,9 +244,21 @@ def verify_offline_install_uninstall(
         if any(state_root.iterdir()):
             raise RuntimeError("offline check/status unexpectedly wrote state")
 
+        collected = json.loads(run("collect", "--tier", "light", "--json"))
+        exported = json.loads(run("export", "--json"))
+        if exported["data"] != collected["data"]:
+            raise RuntimeError("saved collection does not match the JSON export")
+        report_path = tmp_path / "saved-report.html"
+        run("report", "--output", str(report_path))
+        report = report_path.read_text(encoding="utf-8")
+        verify_offline_report(report)
+        if f'<time datetime="{exported["data"]["sampled_at_utc"]}">' not in report:
+            raise RuntimeError("saved report does not match the exported sample time")
+
         shutil.rmtree(install_root)
         if install_root.exists():
             raise RuntimeError("offline uninstall failed to remove install root")
+        print("Verified preview commands, Machine Check, offline reports, history and uninstall")
 
 
 def main() -> int:
