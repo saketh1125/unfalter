@@ -12,6 +12,7 @@ pub mod recovery;
 pub type Probe<T> = Result<T, ProbeError>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Quality {
     Valid,
@@ -81,6 +82,7 @@ pub const VOLUME_METRIC: &str = "volume.available_ratio";
 pub const BATTERY_METRIC: &str = "battery.full_charge_ratio";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Capability {
     Available,
@@ -101,6 +103,7 @@ impl From<Quality> for Capability {
 }
 
 #[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 pub struct Observation {
     pub id: String,
     pub metric_id: Cow<'static, str>,
@@ -111,14 +114,19 @@ pub struct Observation {
     pub capability: Capability,
     pub unit: Cow<'static, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "desktop-contracts", ts(optional))]
     pub value: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "desktop-contracts", ts(optional))]
     pub numerator: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "desktop-contracts", ts(optional))]
     pub denominator: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "desktop-contracts", ts(optional))]
     pub input_unit: Option<Cow<'static, str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "desktop-contracts", ts(optional))]
     pub reason: Option<Cow<'static, str>>,
 }
 
@@ -202,6 +210,7 @@ impl Observation {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 pub struct Finding {
     pub rule_id: &'static str,
     pub rule_version: u32,
@@ -218,6 +227,7 @@ pub struct Finding {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 pub struct CheckData {
     pub observations: Vec<Observation>,
     pub findings: Vec<Finding>,

@@ -1,8 +1,10 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
-use unfalter_core::{BatteryReading, BatteryUnit, Probe, ProbeError, VolumeReading};
+use unfalter_core::{
+    BatteryReading, BatteryUnit, CheckData, Observation, Probe, ProbeError, Quality, VolumeReading,
+};
 
-use super::*;
+use crate::check_status;
 
 #[derive(Deserialize)]
 struct Case {
@@ -60,7 +62,7 @@ fn synthetic_machine_check_matches_expected_contract() {
         ]);
         let status = check_status(&data.observations);
         let (status, exit, error) = match status {
-            Ok(status) => (status, 0, None),
+            Ok(status) => (status.as_str(), 0, None),
             Err((code, error)) => ("error", code, Some(error.code)),
         };
         let normalized = serde_json::to_value(&data).unwrap();

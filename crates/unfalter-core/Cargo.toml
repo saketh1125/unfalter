@@ -6,5 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+desktop-contracts = ["dep:ts-rs"]
+
 [dependencies]
 serde.workspace = true
+ts-rs = { workspace = true, optional = true }

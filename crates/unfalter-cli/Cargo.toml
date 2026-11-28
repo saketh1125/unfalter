@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
+desktop-contracts = ["dep:ts-rs", "unfalter-core/desktop-contracts"]
 recovery-lab = [
     "windows-sys/Win32_Security_Authorization",
     "windows-sys/Win32_System_Com",
@@ -18,6 +19,10 @@ recovery-lab = [
 name = "unfalter"
 path = "src/main.rs"
 
+[[example]]
+name = "export_desktop_contracts"
+required-features = ["desktop-contracts"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 rusqlite = { version = "0.43", default-features = false, features = ["bundled", "backup"] }
@@ -26,6 +31,7 @@ serde_json.workspace = true
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting"] }
+ts-rs = { workspace = true, optional = true }
 unfalter-core = { path = "../unfalter-core" }
 
 [target.'cfg(target_os = "linux")'.dependencies]

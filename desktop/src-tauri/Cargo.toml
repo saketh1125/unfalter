@@ -1,0 +1,17 @@
+[package]
+name = "unfalter-desktop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Local system diagnostics for Windows and Linux"
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+serde = { workspace = true, features = ["rc"] }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-dialog = { version = "2.8.4", default-features = false, features = ["xdg-portal"] }
+unfalter-cli = { path = "../../crates/unfalter-cli", default-features = false }

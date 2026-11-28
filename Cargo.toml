@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/unfalter-core", "crates/unfalter-cli"]
+members = ["crates/unfalter-core", "crates/unfalter-cli", "desktop/src-tauri"]
+default-members = ["crates/unfalter-core", "crates/unfalter-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -12,3 +13,4 @@ repository = "https://github.com/saketh1125/unfalter"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+ts-rs = "12.0.1"

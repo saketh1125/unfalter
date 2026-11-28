@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -196,6 +196,24 @@ fn sanitize_slug(input: &str) -> String {
 }
 
 const CHECK_DEADLINE: Duration = Duration::from_secs(3);
+static CHECK_WORKER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+struct CheckWorker;
+
+impl CheckWorker {
+    fn acquire() -> Option<Self> {
+        CHECK_WORKER_ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()?;
+        Some(Self)
+    }
+}
+
+impl Drop for CheckWorker {
+    fn drop(&mut self) {
+        CHECK_WORKER_ACTIVE.store(false, Ordering::Release);
+    }
+}
 
 enum Reading {
     Volume(Probe<VolumeReading>),
@@ -205,30 +223,36 @@ enum Reading {
 pub(super) fn observe(sampled_at: &str) -> Vec<Observation> {
     let (send, receive) = mpsc::channel();
     let deadline = Instant::now() + CHECK_DEADLINE;
-    // Native reads can block in a driver. The one-shot process can exit even if the worker cannot.
-    let worker = thread::Builder::new().spawn(move || {
-        if send.send(Reading::Volume(native::volume())).is_ok() {
-            let _ = send.send(Reading::Batteries(native::batteries()));
-        }
+    // A driver can outlive the deadline. A repeat check must not stack another blocked worker.
+    let worker = CheckWorker::acquire().map(|guard| {
+        thread::Builder::new().spawn(move || {
+            if send.send(Reading::Volume(native::volume())).is_ok() {
+                let batteries = native::batteries();
+                drop(guard);
+                let _ = send.send(Reading::Batteries(batteries));
+            }
+        })
     });
     let mut volume = None;
     let mut batteries = None;
-    let reason = if worker.is_err() {
-        "probe_worker_unavailable"
-    } else {
-        let mut reason = "probe_unavailable";
-        for _ in 0..2 {
-            match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(Reading::Volume(result)) => volume = Some(result),
-                Ok(Reading::Batteries(results)) => batteries = Some(results),
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    reason = "probe_deadline";
-                    break;
+    let reason = match worker {
+        None => "probe_worker_busy",
+        Some(Err(_)) => "probe_worker_unavailable",
+        Some(Ok(_)) => {
+            let mut reason = "probe_unavailable";
+            for _ in 0..2 {
+                match receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                    Ok(Reading::Volume(result)) => volume = Some(result),
+                    Ok(Reading::Batteries(results)) => batteries = Some(results),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        reason = "probe_deadline";
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
+            reason
         }
-        reason
     };
     let volume = volume.unwrap_or_else(|| Err(ProbeError::new(Quality::Unavailable, reason)));
     let batteries =

@@ -77,7 +77,7 @@ pub(super) fn collect(
     }
     let data = CheckData::assess(platform::observe(&sampled_at_utc));
     let status = match check_status(&data.observations) {
-        Ok(status) => status,
+        Ok(status) => status.as_str(),
         Err(error) => return command_error(request_id, json, error, &data.observations),
     };
     let result = collector.save(
@@ -129,7 +129,7 @@ pub(super) fn export(request_id: &str) -> io::Result<u8> {
     };
     match check_status(&saved.data.observations) {
         Ok(status) => {
-            write_json(request_id, status, Payload::Data(&saved))?;
+            write_json(request_id, status.as_str(), Payload::Data(&saved))?;
             Ok(0)
         }
         Err(error) => command_error(request_id, true, error, &saved.data.observations),
@@ -142,7 +142,7 @@ pub(super) fn report(request_id: &str, output: &Path) -> io::Result<u8> {
         Err(error) => return command_error(request_id, false, store_failure(&error), &[]),
     };
     let status = match check_status(&saved.data.observations) {
-        Ok(status) => status,
+        Ok(status) => status.as_str(),
         Err(error) => return command_error(request_id, false, error, &[]),
     };
     if let Err(error) = report::save(output, &saved.data, &saved.sampled_at_utc, status) {

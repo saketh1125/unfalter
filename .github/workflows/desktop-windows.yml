@@ -1,0 +1,59 @@
+name: Desktop Windows candidate
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/desktop-windows.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/desktop-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.11.0'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - name: Check generated desktop contracts
+        shell: pwsh
+        run: |
+          $bindings = cargo run --locked --quiet -p unfalter-cli --features desktop-contracts --example export_desktop_contracts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [IO.File]::WriteAllText((Join-Path $PWD 'desktop/src/contracts.ts'), ($bindings -join "`n") + "`n")
+          git diff --exit-code -- desktop/src/contracts.ts
+      - run: npm run tauri -- build --ci --no-sign --target x86_64-pc-windows-msvc --bundles msi -- --locked
+        working-directory: desktop
+      - name: Stage candidate and checksum
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem -LiteralPath 'target/x86_64-pc-windows-msvc/release/bundle/msi' -Filter '*.msi' -File)
+          if ($packages.Count -ne 1) { throw 'Expected exactly one Windows MSI.' }
+          New-Item -ItemType Directory -Path 'dist/windows-gui' | Out-Null
+          Copy-Item -LiteralPath $packages[0].FullName -Destination 'dist/windows-gui'
+          $digest = (Get-FileHash -LiteralPath $packages[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$digest  $($packages[0].Name)" | Set-Content -LiteralPath 'dist/windows-gui/SHA256SUMS' -Encoding ascii
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unfalter-desktop-windows-x64-candidate
+          path: dist/windows-gui/
+          if-no-files-found: error

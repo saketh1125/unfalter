@@ -1,0 +1,30 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Unfalter",
+  "version": "0.1.0",
+  "identifier": "io.github.saketh1125.unfalter",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "Unfalter", "width": 940, "height": 720, "minWidth": 420, "minHeight": 500 }],
+    "security": {
+      "capabilities": ["machine-check"],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "Unfalter",
+    "shortDescription": "Local system diagnostics",
+    "licenseFile": "../../LICENSE",
+    "useLocalToolsDir": true,
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
+    }
+  }
+}
