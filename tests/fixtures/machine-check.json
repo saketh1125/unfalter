@@ -1,0 +1,52 @@
+[
+  {
+    "name": "windows volume and battery warnings",
+    "volume": { "reading": [5368709120, 107374182400] },
+    "battery": { "reading": [35000, 50000] },
+    "expected": {
+      "status": "ok", "exit": 0, "error": null,
+      "observations": [["VALID", 0.05], ["VALID", 0.7]],
+      "findings": ["DISK-001", "BAT-001"]
+    }
+  },
+  {
+    "name": "linux without a battery",
+    "volume": { "reading": [26843545600, 107374182400] },
+    "battery": "absent",
+    "expected": {
+      "status": "partial", "exit": 0, "error": null,
+      "observations": [["VALID", 0.25], ["ABSENT"]],
+      "findings": []
+    }
+  },
+  {
+    "name": "invalid volume and denied battery",
+    "volume": { "reading": [150, 100] },
+    "battery": "denied",
+    "expected": {
+      "status": "error", "exit": 7, "error": "NO_USABLE_EVIDENCE",
+      "observations": [["INVALID"], ["DENIED"]],
+      "findings": []
+    }
+  },
+  {
+    "name": "permission is the only blocker",
+    "volume": "denied",
+    "battery": "absent",
+    "expected": {
+      "status": "error", "exit": 3, "error": "PERMISSION_DENIED",
+      "observations": [["DENIED"], ["ABSENT"]],
+      "findings": []
+    }
+  },
+  {
+    "name": "pilot thresholds use inclusive disk and exclusive battery cutoffs",
+    "volume": { "reading": [10, 100] },
+    "battery": { "reading": [40000, 50000] },
+    "expected": {
+      "status": "ok", "exit": 0, "error": null,
+      "observations": [["VALID", 0.1], ["VALID", 0.8]],
+      "findings": ["DISK-001"]
+    }
+  }
+]

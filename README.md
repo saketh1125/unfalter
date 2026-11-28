@@ -1,2 +1,94 @@
-# unfalter
-An open-source, Rust-powered system longevity engine to detect, prevent, and reverse performance degradation on Windows and Linux.
+# Unfalter
+
+Unfalter is a local-first system longevity utility for Windows and Linux. Machine Check reads available space on the system volume and battery capacity where supported. It reports current conditions and coverage. `check` runs without administrator access and creates no local history.
+
+## Run Machine Check
+
+With Rustup installed, Cargo uses the toolchain pinned in `rust-toolchain.toml`. Building also requires a native C compiler for bundled SQLite, using MSVC on Windows or a C toolchain on Linux.
+
+```sh
+cargo run --locked --bin unfalter -- check
+cargo run --locked --bin unfalter -- check --json
+cargo run --locked --bin unfalter -- check --html > report.html
+```
+
+The HTML report uses inline CSS and local evidence links. The shell redirection creates the file. The executable writes the report to stdout and diagnostics to stderr.
+
+| Metric | Windows source | Linux source |
+| --- | --- | --- |
+| `volume.available_ratio` | Current user's available and total bytes on the Windows directory's volume via `GetDiskFreeSpaceExW` | Available blocks and total blocks on `/` via `statvfs` |
+| `battery.full_charge_ratio` | Current full-charge and design capacity from a matched battery-class query | Matched energy or charge fields for one battery under `power_supply` |
+
+Pilot rules flag 10% or less available volume space and a reported battery capacity below 80% of design. These are system conditions. Battery capacity is a hardware estimate and the volume values can reflect quotas. Native hardware coverage is tested separately from the synthetic fixtures and CI.
+
+## Save and share local history
+
+```sh
+cargo run --locked --bin unfalter -- collect --tier light --json
+cargo run --locked --bin unfalter -- export --json
+cargo run --locked --bin unfalter -- report --output saved-report.html
+```
+
+`collect --tier light` saves one usable Machine Check snapshot. `export` and `report` use the latest saved snapshot and never start a new probe. Export includes `run_id` and `sampled_at_utc` alongside observations and findings. Reports are self-contained and require a new output filename. Deep collection is reserved for a later milestone.
+
+Unfalter keeps history in `%LOCALAPPDATA%\Unfalter\history.sqlite3` on Windows and `$XDG_STATE_HOME/unfalter/history.sqlite3` on Linux, falling back to `$HOME/.local/state/unfalter` on Linux. The filesystem must support local SQLite WAL operation. Network volumes and unclassified Linux FUSE mounts are unsupported for history. A successful write prunes data older than 48 hours. History writes pause at the database budget or when a required checkpoint is blocked.
+
+## Enable scheduled collection
+
+From an executable path that will stay in place, run:
+
+```sh
+unfalter schedule status --json
+unfalter schedule enable
+unfalter schedule disable
+```
+
+`enable` registers a current-user job in Windows Task Scheduler or a user systemd timer on Linux. `disable` removes that registration. The job uses one-shot collection, a five-minute trigger, and a 15-second execution limit. It does not wake the computer. The collector checks for an eligible user session and skips if the latest saved sample is less than five minutes old on AC or 15 minutes old on battery or unknown power. An overlapping collection also skips.
+
+## Calibrate and evaluate CPU baselines
+
+```sh
+unfalter status --json
+unfalter calibrate --json
+unfalter benchmark --tier quick --json
+```
+
+`calibrate` runs five repeats of the versioned `cpu.quick` workload (`fixed-mix-150m-v1`) using a monotonic clock under unprivileged safety gates (cancellation, 30-second repeat-set budget, power-source transition, heavy external CPU contention, and thermal safety limits when exposed). A single eligible calibration session starts a `PROVISIONAL` candidate; promotion to a frozen `VALIDATED` reference requires three eligible calibration sessions on separate UTC dates with matching hardware epoch, workload version/config, OS family, power source, profile, and cache mode. Use `--recalibrate` to start a replacement candidate while keeping the active validated reference intact until the replacement validates.
+
+`benchmark --tier quick` evaluates the current context against a compatible active reference without altering the frozen reference. Three eligible evaluation sessions on separate UTC dates above `max(10%, 3 * scaled MAD / M)` emit `CPU-001` (`MEASURED_REGRESSION`); a normal eligible evaluation resets the streak and resolves an open finding, while ineligible runs do not count and streaks expire after 30 days. Missing thermal coverage is recorded explicitly and lowers finding confidence. Existing v1 SQLite history databases are backed up and verified before migrating to v2.
+
+## JSON contract
+
+`check --json` writes one object with `schema_version`, `request_id`, `status`, and either `data` or `error`. Version 1 uses `ok` when all observations are valid and `partial` when at least one is valid. `data.observations` includes source, UTC sample time, capability, quality, and an ID. Valid measurements contain the ratio in `value` and the input counts and unit. Unusable measurements contain a reason and omit numeric fields. Findings link to observation IDs. The output omits device paths, serials, usernames, and host identifiers.
+
+Exit `0` covers complete or partial results, `2` invalid arguments, `3` permission-only blockers, `4` unsupported operations or measurements, `5` busy history, `6` unmet preconditions such as no history or an existing report file, and `7` runtime or storage failure. Native sampling has a three-second deadline. When it expires, completed evidence remains available.
+
+## Verify a change
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked --release --workspace
+cargo deny --locked check advisories licenses
+```
+
+The last command requires `cargo-deny`. CI checks advisories and licenses for both target dependency graphs.
+
+The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json`. Native CLI tests exercise live system-volume evidence and verify that a check leaves its state directories empty.
+
+### Platform coverage
+
+Both Machine Check adapters are implemented. The Windows volume and battery probes have been checked on one physical Windows 11 device against `DriveInfo` and `powercfg`. Linux volume and battery probes passed cross-target linting. Native runs on Fedora and Ubuntu LTS, including a supported physical battery, are pending.
+
+The Linux scheduler adapter is implemented and awaits native systemd verification. Linux recovery remains separately gated after the initial Windows recovery action.
+
+The history commands use shared Rust and SQLite code. Native Linux testing of state paths, locking, and saved reports is pending.
+
+For device validation, run `unfalter check --json` as a standard user and record the OS version, source, quality, and reference result. On Linux, compare the volume observations with `df -B1 -P /` and compare each reported battery capacity pair with matched design and full-charge values in the same unit. A machine without a battery verifies coverage reporting. A physical device with a supported battery verifies the capacity readings.
+
+### Workspace boundaries
+
+Develop features in this Cargo workspace. Start the native implementation on Windows, then implement the Linux adapter for the same feature. Document Linux work that is still pending alongside the feature.
+
+`unfalter-core` owns the shared models, normalization, and diagnostic rules. `unfalter-cli` owns orchestration, the shared SQLite store, and the shared report renderer. Native calls, source identifiers, and state paths live in the conditionally compiled `platform` adapters. New statistics should use the shared evidence model.
