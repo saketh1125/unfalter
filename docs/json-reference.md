@@ -29,6 +29,7 @@ Exactly one of `data` or `error` is present (errors on `check` may also include 
 ## Commands & Payloads
 
 - `unfalter check [--json | --html]`: Live unprivileged Machine Check (`observations` + `findings` with `DISK-001` / `BAT-001`). Writes no state.
+- `unfalter watch [--duration <1..=600>] [--json]`: Streams bounded foreground memory observations once per second to `stdout` (default `60` seconds) without writing local state. Emits one Schema v1 JSON object per line (`windows.memory.available_bytes` on Windows; `linux.memory.psi.some.avg10` with `interval_seconds: 10` on Linux). Exits `0` on completion or `7` (`CANCELLED`) on signal cancellation.
 - `unfalter collect --tier light [--json]` (`--scheduled` internal): Saves one `run_id` and its `observations` atomically under `collect.lock`, pruning `runs` older than 48 hours. When `--scheduled`, records launch/skip counts in `scheduler_stats`.
 - `unfalter export --json`: Emits the latest saved snapshot (`run_id`, `sampled_at_utc`, `observations`, `findings`) without probing or mutating state.
 - `unfalter report --output <file>`: Atomically writes a self-contained offline HTML report from the latest saved snapshot (`O_EXCL` / `persist_noclobber`; never overwrites an existing file).
@@ -36,6 +37,8 @@ Exactly one of `data` or `error` is present (errors on `check` may also include 
 - `unfalter calibrate [--tier quick] [--recalibrate] [--json]`: Runs 5 repeats of `cpu.quick` v1 (`fixed-mix-150m-v1`) under cancellation, 30 s set budget, power-transition, contention (`> 70%`), and thermal (`>= 95 °C`) gates. Promotes `UNCALIBRATED -> PROVISIONAL -> VALIDATED` after 3 eligible sessions on separate UTC dates with matching `BaselineKey`.
 - `unfalter benchmark --tier quick [--json]`: Evaluates 5 repeats against a compatible active `VALIDATED` reference (emitting `CPU-001` after 3 eligible evaluation sessions on separate UTC dates above `max(10%, 3 * scaled MAD / M)`, resetting on normal eligible runs, and expiring pending streaks after 30 days).
 - `unfalter status [--json]`: Read-only view of history availability, `scheduler_telemetry`, current context, and `baseline` maturity. Never creates state directories or database files.
+
+> Developer-only recovery commands (`plan`, `apply`, `undo`, `recover`) are gated behind `--features recovery-lab` and excluded from `0.2.0` release builds.
 
 ## Privacy & Redaction Rules
 

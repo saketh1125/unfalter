@@ -1,8 +1,8 @@
 # Unfalter
 
-Unfalter is a local-first system longevity utility for Windows and Linux. Machine Check reads available space on the system volume and battery capacity where supported. It reports current conditions and coverage. `check` runs without administrator access and creates no local history.
+Unfalter is a local-first system longevity utility for Windows and Linux. Machine Check reads available space on the system volume and battery capacity where supported. It reports current conditions and coverage. `check` and `watch` run without administrator access and create no local history.
 
-Download the packaged read-only preview for Windows or Linux x86-64 from [GitHub Releases](https://github.com/saketh1125/unfalter/releases). The [installation guide](docs/install-and-uninstall.md) covers verifying the download and running it offline.
+Download the `0.2.0` release for Windows or Linux x86-64 from [GitHub Releases](https://github.com/saketh1125/unfalter/releases) (see the [0.2.0 release notes](docs/releases/v0.2.0.md)). The [installation guide](docs/install-and-uninstall.md) covers verifying the download and running it offline.
 
 ## Run Machine Check
 
@@ -59,6 +59,14 @@ unfalter benchmark --tier quick --json
 
 `benchmark --tier quick` evaluates the current context against a compatible active reference without altering the frozen reference. Three eligible evaluation sessions on separate UTC dates above `max(10%, 3 * scaled MAD / M)` emit `CPU-001` (`MEASURED_REGRESSION`); a normal eligible evaluation resets the streak and resolves an open finding, while ineligible runs do not count and streaks expire after 30 days. Missing thermal coverage is recorded explicitly and lowers finding confidence. Existing v1 and v2 SQLite history databases are backed up and verified before migrating to v3.
 
+## Watch foreground memory
+
+```sh
+unfalter watch --duration 5 --json
+```
+
+`watch` ships in the default `0.2.0` CLI build. It streams one sample per second to stdout for `1–600` seconds (default `60`), creates no local state, and exits on completion or cancellation. On Windows it reports `windows.memory.available_bytes` from `GlobalMemoryStatusEx`; on Linux it reports `linux.memory.psi.some.avg10` from `/proc/pressure/memory` (`interval_seconds: 10`). See the [foreground memory watch guide](docs/experimental-watch.md).
+
 ## JSON contract
 
 `check --json` writes one object with `schema_version`, `request_id`, `status`, and either `data` or `error`. Version 1 uses `ok` when all observations are valid and `partial` when at least one is valid. `data.observations` includes source, UTC sample time, capability, quality, and an ID. Valid measurements contain the ratio in `value` and the input counts and unit. Unusable measurements contain a reason and omit numeric fields. Findings link to observation IDs. The output omits device paths, serials, usernames, and host identifiers.
@@ -69,21 +77,22 @@ Exit `0` covers complete or partial results, `2` invalid arguments, `3` permissi
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
 cargo test --locked --workspace
+cargo test --locked --workspace --all-features
 cargo build --locked --release --workspace
 cargo deny --locked check advisories licenses
 ```
 
 The last command requires `cargo-deny`. CI checks advisories and licenses for both target dependency graphs.
 
-The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets, plus archive, CycloneDX 1.5 SBOM, SHA-256 checksum, and offline install/uninstall verification via `packaging/package.py`. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json` and `tests/fixtures/baseline-maturity.json`, and preview docs live in `SECURITY.md` and `docs/`. Native CLI tests exercise live system-volume evidence and verify that `check` and `status` leave empty state directories unchanged.
+The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets, plus archive, CycloneDX 1.5 SBOM, SHA-256 checksum, and offline install/uninstall verification via `packaging/package.py`. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json` and `tests/fixtures/baseline-maturity.json`, and release and reference docs live in `SECURITY.md` and `docs/`. Native CLI tests exercise live system-volume and foreground-memory evidence and verify that `check`, `watch`, and `status` leave empty state directories unchanged.
 
 ### Platform coverage
 
-Machine Check, local history, opt-in scheduling, and manual CPU calibration (`calibrate`, `benchmark --tier quick`, `status`) are implemented for Windows and Linux, with hosted CI passing on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` (VM runtime coverage).
+Machine Check, local history, offline HTML reports, opt-in scheduling, manual CPU calibration (`calibrate`, `benchmark --tier quick`, `status`), and foreground memory watch (`watch`) are implemented and shipped in `0.2.0` for Windows and Linux, with hosted CI passing on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` (VM runtime coverage).
 
-On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`. Physical scheduler tests covered live AC and battery firings, Modern Standby, sign-out, and clean removal. Unsandboxed 30-run collector overhead and `cpu.quick` repeatability were measured on both AC and battery. See the [compatibility matrix](docs/compatibility-matrix.md) for the scheduler observations.
+On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`. Physical scheduler tests covered live AC and battery firings, Modern Standby, sign-out, and clean removal. Unsandboxed 30-run collector overhead and `cpu.quick` repeatability were measured on both AC and battery. `watch` passes unit and native CLI tests on Windows; post-release testing on lower-spec hardware (e.g., Core i5 U-series / 12 GB RAM) remains pending. See the [compatibility matrix](docs/compatibility-matrix.md) for the scheduler observations.
 
 Native Linux runs on physical hardware were verified on Fedora 45 (x86_64, Intel i7-14650HX, kernel 7.3.4-300.fc45):
 
@@ -91,10 +100,11 @@ Native Linux runs on physical hardware were verified on Fedora 45 (x86_64, Intel
 - **Battery** (`linux.power_supply`): `energy_full`/`energy_full_design` read from `BAT1`, cross-checked byte-exact against sysfs; BAT-001 raised correctly at 77.7% of design capacity.
 - **Temperature**: `linux.hwmon` via `acpitz`; `coretemp`/`k10temp` and `linux.thermal_zone` fallback available on other hardware.
 - **History**: SQLite WAL, schema v2, 48 h retention, lock contention, and `0700` state directory all verified.
-- **Scheduler**: `schedule enable`, `schedule disable`, and `schedule status` verified. System-provided service drop-ins (e.g. Fedora's `/usr/lib/systemd/user/service.d/10-timeout-abort.conf`) are now correctly ignored rather than treated as a user conflict.
+- **Scheduler**: `schedule enable`, `schedule disable`, and `schedule status` verified. System-provided service drop-ins (e.g. Fedora's `/usr/lib/systemd/user/service.d/10-timeout-abort.conf`) are now correctly ignored rather than treated as a user conflict. Live timer sleep/resume behavior remains pending.
 - **Calibration**: `cpu.quick` median ~123 ms on this hardware; eligible context, thermal coverage, and baseline maturity progression verified.
+- **Watch**: `linux.memory.psi.some.avg10` unit and CLI tests pass on Linux CI; physical Fedora PSI comparison against captured `/proc/pressure/memory` kernel samples remains pending.
 
-Physical Ubuntu LTS hardware validation is deferred to the later device matrix, and Linux recovery remains separately gated after the initial Windows recovery action.
+Physical Ubuntu LTS hardware validation is deferred. Recovery (`plan`, `apply`, `undo`, `recover`) remains developer-only behind `--features recovery-lab` and is excluded from default `0.2.0` release builds because PowerToys failed the task permissions/ACL policy check and Auto Dark Mode remains unverified (not installed), while authorization, journal, and undo checks are preserved intact (see [recovery development](docs/recovery-beta.md)). Isolated Windows VM recovery validation remains pending.
 
 For device validation, run `unfalter check --json` as a standard user and record the OS version, source, quality, and reference result. On Linux, compare the volume observations with `df -B1 -P /` and compare each reported battery capacity pair with matched design and full-charge values in the same unit. A machine without a battery verifies coverage reporting. A physical device with a supported battery verifies the capacity readings.
 

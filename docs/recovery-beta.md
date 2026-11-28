@@ -1,11 +1,19 @@
-# Recovery Beta Development
+# Recovery Beta Development (`recovery-lab`, Developer-Only)
 
-The first action is `disable-startup-entry` for one registered Windows logon task owned by the requesting user. It changes only the task's enabled flag. Undo restores the observed prior flag. The default preview build excludes the recovery commands.
+The first action is `disable-startup-entry` for one registered Windows logon task owned by the requesting user. It changes only the task's enabled flag. Undo restores the observed prior flag.
+
+In Unfalter `0.2.0`, recovery commands (`plan`, `apply`, `undo`, `recover`) remain **developer-only** behind `--features recovery-lab` and are **excluded from default release binaries**:
+
+- PowerToys (`\PowerToys\Autorun for saket`) failed the task permissions/ACL policy check.
+- Auto Dark Mode is not installed and remains unverified.
+- No other real third-party startup task under the tested standard user qualified under the strict owner, DACL, least-privilege interactive token, and single current-user logon trigger policy.
+
+All authorization, journal, and undo checks remain preserved intact in source and tests behind `recovery-lab`.
 
 ## Threat model and admission
 
 - Treat plans, journal rows, task definitions, task paths, and account display names as input. Re-resolve the task from the current Windows identity and the built-in policy. Match the exact canonical task path, owner, principal, single current-user logon trigger, least-privilege interactive token, definition, access policy, and reviewed executable identity. Refuse protected, shared, elevated, ambiguous, or changed targets.
-- Development may use a disposable lab fixture under a non-elevated user. Ship support for a real app only after its identity, owner, dependencies, and expected behavior have been reviewed. Keep the lab fixture out of the public preview.
+- Development may use a disposable lab fixture under a non-elevated user. Ship support for a real app only after its identity, owner, dependencies, and expected behavior have been reviewed. Keep the lab fixture out of public release builds.
 - Display the exact action, user scope, states, expiry, side effect, and undo behavior. Require foreground confirmation naming the operation. Bind it to the requester, current policy and exact live state. Expired, consumed, or changed plans require a fresh plan.
 - Serialize recovery through a per-user lock and journal separate from diagnostic history. Commit and flush a prepare record before any native change. Query the current state again immediately before the native call and verify it afterward. The Windows enabled setter is a separate call from the read, so the adapter cannot promise a compare-and-swap against an administrator or another process running as the same user. Block on detected drift and preserve the journal for manual review.
 - A journal is evidence of intent and observation. Crash reconciliation reads the exact live state and records what it finds without calling the native setter. Undo needs new consent and is allowed only while the target still matches the observed apply result. A readback receipt, functional evidence, and boot-performance evidence are distinct.
@@ -20,7 +28,7 @@ An opt-in native adapter test rejected an expired intent, disabled the disposabl
 
 The automated workflow tests exercise a disposable target and the real SQLite journal. A child process exits immediately after durable prepare and immediately after the target change. After reopening the journal, recovery identifies unchanged, applied, and replaced targets without changing them. A separate test verifies fresh approval for undo and rejects post-approval drift before prepare. The optional native workflow test also checks journalled apply and undo against the disposable Windows task using test approval.
 
-An isolated Windows VM must still verify an actual logon, functional behavior, exact consent and expiry, duplicate and concurrent requests, interruption at each journal boundary, storage failures, and verified undo. Publish the read-only preview before a recovery release. See Microsoft's [task enabled property](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-put_enabled), [security descriptor API](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-getsecuritydescriptor), and [task security contexts](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks).
+An isolated Windows VM must still verify an actual logon, functional behavior, exact consent and expiry, duplicate and concurrent requests, interruption at each journal boundary, storage failures, and verified undo before recovery commands can graduate out of `recovery-lab`. See Microsoft's [task enabled property](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-put_enabled), [security descriptor API](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-getsecuritydescriptor), and [task security contexts](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks).
 
 ## Run the lab in a Windows VM
 

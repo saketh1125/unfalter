@@ -1,17 +1,18 @@
 # Security Policy
 
-## Scope and Preview Boundaries
+## Scope and Release Boundaries
 
-Unfalter's read-only preview (`0.1.0`) runs entirely as a standard unprivileged user with no background daemon, no network listener, no auto-update mechanism, and no system mutation handlers.
+Unfalter `0.2.0` runs entirely as a standard unprivileged user with no background daemon, no network listener, no auto-update mechanism, and no system mutation handlers in default release builds.
 
-- `check`, `status`, and `export` are read-only and never create local history databases.
+- `check`, `watch`, `status`, and `export` are read-only and never create local history databases.
 - `schedule enable` / `disable` manage only Unfalter's own current-user Task Scheduler task or `systemd --user` units.
+- Experimental recovery commands (`recovery-lab`) remain developer-only and excluded from default release builds while preserving authorization, journal, and undo checks.
 - Shareable exports and HTML reports omit device paths, raw serials, usernames, hostnames, and free-form command lines, and HTML reports use a strict `default-src 'none'; style-src 'unsafe-inline'` Content Security Policy with zero external assets or scripts.
 - Unsigned CI or local builds are developer-only; public releases require signed manifests and verified SHA-256 checksums.
 
-## Verifying Public Preview Downloads
+## Verifying Public Release Downloads
 
-Public preview assets include a Windows x86-64 ZIP, Linux x86-64 `tar.gz`, CycloneDX SBOMs, and an optional Debian `amd64` package. Download `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same GitHub Release. Verify the manifest with GitHub CLI.
+Public release assets include a Windows x86-64 ZIP, Linux x86-64 `tar.gz`, CycloneDX SBOMs, and an optional Debian `amd64` package. Download `SHA256SUMS` and `SHA256SUMS.sigstore.json` from the same GitHub Release. Verify the manifest with GitHub CLI.
 
 ```sh
 gh attestation verify SHA256SUMS --repo saketh1125/unfalter --bundle SHA256SUMS.sigstore.json
@@ -23,7 +24,8 @@ The Sigstore attestation authenticates `SHA256SUMS`. Verify each download agains
 
 | Version | Status |
 | --- | --- |
-| `0.1.x` (main / preview) | Active development |
+| `0.2.x` | Current release / active development |
+| `0.1.0-preview.*` | Superseded preview |
 
 ## Reporting a Vulnerability
 
