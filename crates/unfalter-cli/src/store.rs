@@ -1454,4 +1454,90 @@ mod tests {
         assert!(promoted.active_candidate.is_none());
         assert_eq!(promoted.superseded_versions, vec![1]);
     }
+
+    #[test]
+    fn cpu_regression_gate_passes_three_clean_and_three_degraded_sqlite_trials() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let ctx = sample_context(PowerState::Ac);
+        let base_stats = compute_session_stats(&[100.0; 5]).unwrap();
+        for (i, date) in ["2026-11-01", "2026-11-02", "2026-11-03"]
+            .iter()
+            .enumerate()
+        {
+            record_session_tx(
+                &mut db,
+                i == 0,
+                SessionRole::Calibration,
+                false,
+                SessionOutcome::Completed,
+                None,
+                &format!("{date}T10:00:00Z"),
+                100 + i as i64 * 86_400,
+                date,
+                &ctx,
+                Some(&base_stats),
+                MetricKind::Latency,
+            )
+            .unwrap();
+        }
+
+        // Three clean evaluation trials produce zero false positives.
+        let clean_stats = compute_session_stats(&[103.0; 5]).unwrap();
+        for (i, date) in ["2026-11-04", "2026-11-05", "2026-11-06"]
+            .iter()
+            .enumerate()
+        {
+            let (_, assessment) = record_session_tx(
+                &mut db,
+                false,
+                SessionRole::Evaluation,
+                false,
+                SessionOutcome::Completed,
+                None,
+                &format!("{date}T10:00:00Z"),
+                300_000 + i as i64 * 86_400,
+                date,
+                &ctx,
+                Some(&clean_stats),
+                MetricKind::Latency,
+            )
+            .unwrap();
+            assert!(assessment.finding.is_none());
+            assert_eq!(assessment.degraded_streak, 0);
+        }
+
+        // Three controlled degraded trials emit CPU-001 OPEN on the third date.
+        let degraded_stats = compute_session_stats(&[125.0; 5]).unwrap();
+        let mut last_assessment = None;
+        for (i, date) in ["2026-11-07", "2026-11-08", "2026-11-09"]
+            .iter()
+            .enumerate()
+        {
+            let (_, assessment) = record_session_tx(
+                &mut db,
+                false,
+                SessionRole::Evaluation,
+                false,
+                SessionOutcome::Completed,
+                None,
+                &format!("{date}T10:00:00Z"),
+                600_000 + i as i64 * 86_400,
+                date,
+                &ctx,
+                Some(&degraded_stats),
+                MetricKind::Latency,
+            )
+            .unwrap();
+            if i < 2 {
+                assert!(assessment.finding.is_none());
+            }
+            last_assessment = Some(assessment);
+        }
+        let finding = last_assessment.unwrap().finding.unwrap();
+        assert_eq!(finding.rule_id, "CPU-001");
+        assert_eq!(
+            finding.state,
+            unfalter_core::baseline::FindingLifecycle::Open
+        );
+    }
 }
