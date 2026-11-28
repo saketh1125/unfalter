@@ -17,6 +17,8 @@ mod recovery;
 mod report;
 mod scheduler;
 mod store;
+#[cfg(feature = "experimental-watch")]
+mod watch;
 
 #[derive(Parser)]
 #[command(version, about = "Inspect system conditions without changing them.")]
@@ -36,6 +38,14 @@ enum Command {
         json: bool,
         #[arg(long)]
         html: bool,
+    },
+    /// Observe foreground system memory pressure. Writes to stdout only.
+    #[cfg(feature = "experimental-watch")]
+    Watch {
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u16).range(1..=600))]
+        duration: u16,
+        #[arg(long)]
+        json: bool,
     },
     /// Save one current collection to local history.
     Collect {
@@ -180,6 +190,8 @@ fn run() -> io::Result<u8> {
         #[cfg(feature = "recovery-lab")]
         Command::Recovery(command) => recovery::run(command, &request_id),
         Command::Check { json, html } => check(&request_id, now, json, html),
+        #[cfg(feature = "experimental-watch")]
+        Command::Watch { duration, json } => watch::run(&request_id, duration, json),
         Command::Collect {
             tier,
             json,
