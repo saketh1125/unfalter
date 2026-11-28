@@ -83,7 +83,16 @@ Machine Check, local history, opt-in scheduling, and manual CPU calibration (`ca
 
 On Windows 11, Machine Check volume and battery probes were verified against `DriveInfo` and `powercfg`, scheduling registration/removal and direct collector gating were verified, and 30-run collector overhead and `cpu.quick` repeatability were measured. Live Task Scheduler firing over suspend/power transitions remains open for interactive verification.
 
-Native Linux runs on physical Fedora and Ubuntu LTS hardware—including `df -B1 -P /` volume cross-checks, supported `power_supply` batteries, `hwmon`/`thermal_zone` calibration sensors, history paths, and `systemd` timer lifecycles—remain pending. Linux recovery remains separately gated after the initial Windows recovery action.
+Native Linux runs on physical hardware were verified on Fedora 45 (x86_64, Intel i7-14650HX, kernel 7.3.4-300.fc45):
+
+- **Volume** (`linux.statvfs`): `available_ratio` cross-checked byte-exact against `df -B1 -P /`; DISK-001 raised correctly at 9.4% available.
+- **Battery** (`linux.power_supply`): `energy_full`/`energy_full_design` read from `BAT1`, cross-checked byte-exact against sysfs; BAT-001 raised correctly at 77.7% of design capacity.
+- **Temperature**: `linux.hwmon` via `acpitz`; `coretemp`/`k10temp` and `linux.thermal_zone` fallback available on other hardware.
+- **History**: SQLite WAL, schema v2, 48 h retention, lock contention, and `0700` state directory all verified.
+- **Scheduler**: `schedule enable`, `schedule disable`, and `schedule status` verified. System-provided service drop-ins (e.g. Fedora's `/usr/lib/systemd/user/service.d/10-timeout-abort.conf`) are now correctly ignored rather than treated as a user conflict.
+- **Calibration**: `cpu.quick` median ~123 ms on this hardware; eligible context, thermal coverage, and baseline maturity progression verified.
+
+Ubuntu LTS hardware validation and Linux recovery remain pending.
 
 For device validation, run `unfalter check --json` as a standard user and record the OS version, source, quality, and reference result. On Linux, compare the volume observations with `df -B1 -P /` and compare each reported battery capacity pair with matched design and full-charge values in the same unit. A machine without a battery verifies coverage reporting. A physical device with a supported battery verifies the capacity readings.
 

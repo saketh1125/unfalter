@@ -308,7 +308,19 @@ fn verify_unit(
         return Err(ScheduleError::Conflict);
     };
     let fragment = Path::new(fragment);
-    if property(info, "DropInPaths").is_some_and(|paths| !paths.is_empty())
+    // Only treat user-writable drop-ins as a conflict indicator. System-provided
+    // drop-ins (under /usr/lib/, /run/systemd/, /etc/systemd/) are immutable and
+    // cannot be placed there by an ordinary user; treating them as conflicts causes
+    // spurious SCHEDULER_CONFLICT errors on distributions such as Fedora that ship
+    // global service.d drop-ins (e.g. 10-timeout-abort.conf).
+    let has_user_dropin = property(info, "DropInPaths").is_some_and(|paths| {
+        paths.split_ascii_whitespace().any(|p| {
+            !p.starts_with("/usr/lib/")
+                && !p.starts_with("/run/systemd/")
+                && !p.starts_with("/etc/systemd/")
+        })
+    });
+    if has_user_dropin
         || !read_unit(path)?.is_some_and(|contents| owned(&contents))
         || fs::canonicalize(fragment).map_err(io_error)?
             != fs::canonicalize(path).map_err(io_error)?
