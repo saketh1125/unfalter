@@ -1,0 +1,15 @@
+{
+  "productName": "Unfalter Desktop",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "depends": ["xdg-desktop-portal"],
+        "files": { "/usr/share/doc/unfalter-desktop/LICENSE": "../../LICENSE" }
+      },
+      "rpm": {
+        "depends": ["xdg-desktop-portal"],
+        "files": { "/usr/share/licenses/unfalter-desktop/LICENSE": "../../LICENSE" }
+      }
+    }
+  }
+}

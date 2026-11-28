@@ -88,7 +88,7 @@ The last command requires `cargo-deny`. CI checks advisories and licenses for bo
 
 The pull-request workflow defines these checks on Windows and Ubuntu with separate native x86-64 targets, plus archive, CycloneDX 1.5 SBOM, SHA-256 checksum, and offline install/uninstall verification via `packaging/package.py`. Windows builds `unfalter.exe` and Linux builds `unfalter`. Synthetic inputs and expected outputs are in `tests/fixtures/machine-check.json` and `tests/fixtures/baseline-maturity.json`, and release and reference docs live in `SECURITY.md` and `docs/`. Native CLI tests exercise live system-volume and foreground-memory evidence and verify that `check`, `watch`, and `status` leave empty state directories unchanged.
 
-For the separate Windows desktop candidate and its build instructions, see the [desktop guide](desktop/README.md).
+For the Windows and Linux desktop candidate build instructions, see the [desktop guide](desktop/README.md).
 
 ### Platform coverage
 

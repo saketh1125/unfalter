@@ -1,0 +1,86 @@
+name: Desktop Linux candidate
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/desktop-linux.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/desktop-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Linux build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl file git \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev \
+            libxdo-dev pkg-config rpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.11.0'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install the repository Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/rustup-init" \
+            https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum --check --strict
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+        working-directory: desktop
+      - name: Check generated desktop contracts
+        run: |
+          cargo run --locked --quiet -p unfalter-cli --features desktop-contracts \
+            --example export_desktop_contracts > desktop/src/contracts.ts
+          git diff --exit-code -- desktop/src/contracts.ts
+      - run: npm run tauri -- build --ci --no-sign --target x86_64-unknown-linux-gnu --bundles deb rpm -- --locked
+        working-directory: desktop
+      - name: Stage packages and checksums
+        run: |
+          shopt -s nullglob
+          bundle=target/x86_64-unknown-linux-gnu/release/bundle
+          debs=("$bundle"/deb/*.deb)
+          rpms=("$bundle"/rpm/*.rpm)
+          [[ ${#debs[@]} -eq 1 && ${#rpms[@]} -eq 1 ]]
+          [[ $(dpkg-deb -f "${debs[0]}" Package) == unfalter-desktop ]]
+          [[ $(dpkg-deb -f "${debs[0]}" Architecture) == amd64 ]]
+          [[ $(rpm -qp --qf '%{NAME} %{ARCH}' "${rpms[0]}") == 'unfalter-desktop x86_64' ]]
+          dpkg-deb --fsys-tarfile "${debs[0]}" | tar -tf - | grep -Ex '(\./)?usr/bin/unfalter-desktop'
+          rpm -qpl "${rpms[0]}" | grep -Fx '/usr/bin/unfalter-desktop'
+          deb_version=$(dpkg-deb -f "${debs[0]}" Version)
+          rpm_version=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "${rpms[0]}")
+          mkdir -p dist/linux-gui
+          cp -- "${debs[0]}" "dist/linux-gui/unfalter-desktop_${deb_version}_amd64.deb"
+          cp -- "${rpms[0]}" "dist/linux-gui/unfalter-desktop-${rpm_version}.x86_64.rpm"
+          cd dist/linux-gui
+          sha256sum -- *.deb *.rpm > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unfalter-desktop-linux-x64-candidate
+          path: dist/linux-gui/
+          if-no-files-found: error
