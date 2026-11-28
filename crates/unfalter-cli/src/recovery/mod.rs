@@ -349,18 +349,12 @@ mod workflow {
                 if let Some(id) = &operation_id {
                     check_id(id)?;
                 }
-                let mut journal = journal(&owner)?;
-                let pending = journal.unresolved(&owner, operation_id.as_deref())?;
-                if pending.is_empty() && operation_id.is_some() {
-                    return Err(Error::Missing);
-                }
-                let mut receipts = Vec::new();
-                for intent in pending {
-                    let observed = windows::inspect(&owner, &intent.before.identity.path).ok();
-                    let result = journal.readback(&intent, observed.as_ref(), now(), None)?;
-                    receipts.push(Receipt::new(&intent, result, None));
-                }
-                Ok(Output::Receipts { receipts })
+                recover(
+                    &mut journal(&owner)?,
+                    &owner,
+                    operation_id.as_deref(),
+                    |target| windows::inspect(&owner, target),
+                )
             }
         }
     }
@@ -370,33 +364,74 @@ mod workflow {
     }
 
     fn apply(journal: &mut Journal, owner: &str, intent: Intent) -> Result<Output, Error> {
-        revalidate(owner, &intent)?;
+        apply_to(
+            journal,
+            owner,
+            intent,
+            |target| windows::inspect(owner, target),
+            confirm,
+            windows::change,
+        )
+    }
+
+    fn apply_to(
+        journal: &mut Journal,
+        owner: &str,
+        intent: Intent,
+        inspect: impl Fn(&str) -> Result<TaskState, Error>,
+        approve: impl FnOnce(&Intent) -> Result<(), Error>,
+        change: impl FnOnce(&Intent) -> Result<(), Error>,
+    ) -> Result<Output, Error> {
+        revalidate(owner, &intent, &inspect)?;
         journal.check_available(&intent)?;
-        confirm(&intent)?;
-        revalidate(owner, &intent)?;
+        approve(&intent)?;
+        revalidate(owner, &intent, &inspect)?;
         let authorized_at = now();
         if !intent.is_current(owner, authorized_at) {
             return Err(Error::Expired);
         }
         journal.prepare(&intent, authorized_at)?;
         let native_success = if intent.is_current(owner, now()) {
-            windows::change(&intent).is_ok()
+            change(&intent).is_ok()
         } else {
             false
         };
-        let observed = windows::inspect(owner, &intent.before.identity.path).ok();
+        let observed = inspect(&intent.before.identity.path).ok();
         let result = journal.readback(&intent, observed.as_ref(), now(), Some(native_success))?;
         Ok(Output::Receipts {
             receipts: vec![Receipt::new(&intent, result, Some(native_success))],
         })
     }
 
-    fn revalidate(owner: &str, intent: &Intent) -> Result<(), Error> {
+    fn recover(
+        journal: &mut Journal,
+        owner: &str,
+        operation_id: Option<&str>,
+        inspect: impl Fn(&str) -> Result<TaskState, Error>,
+    ) -> Result<Output, Error> {
+        let pending = journal.unresolved(owner, operation_id)?;
+        if pending.is_empty() && operation_id.is_some() {
+            return Err(Error::Missing);
+        }
+        let mut receipts = Vec::new();
+        for intent in pending {
+            let observed = inspect(&intent.before.identity.path).ok();
+            let result = journal.readback(&intent, observed.as_ref(), now(), None)?;
+            receipts.push(Receipt::new(&intent, result, None));
+        }
+        Ok(Output::Receipts { receipts })
+    }
+
+    fn revalidate(
+        owner: &str,
+        intent: &Intent,
+        inspect: &impl Fn(&str) -> Result<TaskState, Error>,
+    ) -> Result<(), Error> {
         if !intent.is_current(owner, now()) {
             return Err(Error::Expired);
         }
         let state: TaskState =
-            windows::inspect(owner, &intent.before.identity.path).map_err(|error| match error {
+            inspect(&intent.before.identity.path).map_err(|error| match error {
                 Error::UnsupportedTarget | Error::Missing => Error::Changed,
                 error => error,
             })?;
@@ -466,4 +501,7 @@ mod workflow {
     fn now() -> i64 {
         OffsetDateTime::now_utc().unix_timestamp()
     }
+
+    #[cfg(test)]
+    mod tests;
 }

@@ -18,6 +18,8 @@ The lab CLI also saved a plan for a separate native fixture, rejected piped conf
 
 An opt-in native adapter test rejected an expired intent, disabled the disposable task, verified readback, and restored the original raw task XML and enabled flag. The host test fixture was removed. This test exercises the adapter directly. The interactive workflow still needs the isolated VM gate.
 
+The automated workflow tests exercise a disposable target and the real SQLite journal. A child process exits immediately after durable prepare and immediately after the target change. After reopening the journal, recovery identifies unchanged, applied, and replaced targets without changing them. A separate test verifies fresh approval for undo and rejects post-approval drift before prepare. The optional native workflow test also checks journalled apply and undo against the disposable Windows task using test approval.
+
 An isolated Windows VM must still verify an actual logon, functional behavior, exact consent and expiry, duplicate and concurrent requests, interruption at each journal boundary, storage failures, and verified undo. Publish the read-only preview before a recovery release. See Microsoft's [task enabled property](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-put_enabled), [security descriptor API](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-getsecuritydescriptor), and [task security contexts](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks).
 
 ## Run the lab in a Windows VM
@@ -43,4 +45,5 @@ With an enabled disposable fixture in place, the optional native adapter test ca
 ```powershell
 $env:UNFALTER_TEST_RECOVERY_TARGET = $task
 cargo test --locked -p unfalter-cli --features recovery-lab --bin unfalter native_fixture_round_trips -- --ignored
+cargo test --locked -p unfalter-cli --features recovery-lab --bin unfalter native_fixture_workflow -- --ignored
 ```

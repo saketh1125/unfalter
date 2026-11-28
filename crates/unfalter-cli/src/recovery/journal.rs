@@ -86,20 +86,30 @@ impl Journal {
         let lock = directory.join("operation.lock");
         let path = directory.join("recovery.sqlite3");
         super::private::verify_file(&lock, owner)?;
+        let lease = Self::lock(&lock)?;
+        verify_db_files(&path, owner)?;
+        super::private::verify_file(&lock, owner)?;
+        Self::open_with_lease(&path, lease)
+    }
+
+    #[cfg(test)]
+    pub(super) fn open_fixture(directory: &Path) -> Result<Self, Error> {
+        let lease = Self::lock(&directory.join("operation.lock"))?;
+        Self::open_with_lease(&directory.join("recovery.sqlite3"), lease)
+    }
+
+    fn lock(path: &Path) -> Result<File, Error> {
         let lease = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(&lock)?;
+            .open(path)?;
         match lease.try_lock() {
-            Ok(()) => (),
-            Err(TryLockError::WouldBlock) => return Err(Error::Busy),
-            Err(TryLockError::Error(error)) => return Err(error.into()),
+            Ok(()) => Ok(lease),
+            Err(TryLockError::WouldBlock) => Err(Error::Busy),
+            Err(TryLockError::Error(error)) => Err(error.into()),
         }
-        verify_db_files(&path, owner)?;
-        super::private::verify_file(&lock, owner)?;
-        Self::open_with_lease(&path, lease)
     }
 
     fn open_with_lease(path: &Path, lease: File) -> Result<Self, Error> {
