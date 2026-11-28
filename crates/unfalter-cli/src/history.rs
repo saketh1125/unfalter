@@ -5,7 +5,7 @@ use rusqlite::ErrorCode;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unfalter_core::CheckData;
 
-use crate::store::{self, Collector, Error, SavedCheck};
+use crate::store::{self, Collector, Error, SavedCheck, ScheduledOutcome};
 use crate::{
     Failure, Payload, Tier, check_status, command_error, platform, report, scheduler, write_json,
 };
@@ -29,11 +29,20 @@ pub(super) fn collect(
         );
     }
     let unix_time = now.unix_timestamp();
+    let sampled_at_utc = now.format(&Rfc3339).map_err(io::Error::other)?;
     let scheduled_at = scheduled.then_some(unix_time);
     let power = if scheduled {
         match scheduler::power_for_session() {
             Ok(Some(power)) => Some(power),
             Ok(None) => {
+                if let Ok(Some(collector)) = Collector::try_acquire_if_db_exists() {
+                    let _ = collector.record_scheduled_skip(
+                        ScheduledOutcome::SkippedNoSession,
+                        &sampled_at_utc,
+                        None,
+                        "no_interactive_session",
+                    );
+                }
                 return scheduler::skip(
                     request_id,
                     json,
@@ -57,16 +66,26 @@ pub(super) fn collect(
             Err(error) => return collection_failure(request_id, json, scheduled_at, &error),
         };
         if let Some(next) = scheduler::next_eligible(last, unix_time, power) {
+            let _ = collector.record_scheduled_skip(
+                ScheduledOutcome::SkippedNotDue,
+                &sampled_at_utc,
+                Some(power.as_str()),
+                "not_due",
+            );
             return scheduler::skip(request_id, json, unix_time, "not_due", Some(next));
         }
     }
-    let sampled_at_utc = now.format(&Rfc3339).map_err(io::Error::other)?;
     let data = CheckData::assess(platform::observe(&sampled_at_utc));
     let status = match check_status(&data.observations) {
         Ok(status) => status,
         Err(error) => return command_error(request_id, json, error, &data.observations),
     };
-    let result = collector.save(&sampled_at_utc, unix_time, &data);
+    let result = collector.save(
+        &sampled_at_utc,
+        unix_time,
+        &data,
+        power.map(scheduler::PowerSource::as_str),
+    );
     drop(collector);
     let run_id = match result {
         Ok(run_id) => run_id,

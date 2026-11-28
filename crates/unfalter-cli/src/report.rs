@@ -207,4 +207,39 @@ mod tests {
             assert!(!page.contains(forbidden), "{forbidden}");
         }
     }
+
+    #[test]
+    fn checked_in_sample_report_matches_renderer_and_is_self_contained() {
+        use unfalter_core::{BatteryReading, BatteryUnit};
+
+        let timestamp = "2026-11-28T00:00:00Z";
+        let data = CheckData::assess(vec![
+            Observation::volume(
+                Ok(VolumeReading {
+                    available_bytes: 5_368_709_120,
+                    capacity_bytes: 107_374_182_400,
+                }),
+                "fixture.volume",
+                timestamp.into(),
+            ),
+            Observation::battery(
+                1,
+                Ok(BatteryReading {
+                    full_charge: 35_000,
+                    design: 50_000,
+                    unit: BatteryUnit::MilliwattHours,
+                }),
+                "fixture.battery",
+                timestamp.into(),
+            ),
+        ]);
+        let mut bytes = Vec::new();
+        html(&mut bytes, &data, timestamp, "ok").unwrap();
+        let rendered = String::from_utf8(bytes).unwrap();
+        let checked_in = include_str!("../../../docs/sample-report.html").replace("\r\n", "\n");
+        assert_eq!(checked_in, rendered);
+        for forbidden in ["https:", "http:", "<script", " src=", "<link"] {
+            assert!(!checked_in.contains(forbidden), "{forbidden}");
+        }
+    }
 }

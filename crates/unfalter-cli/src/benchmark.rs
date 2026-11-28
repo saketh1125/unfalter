@@ -14,7 +14,7 @@ use unfalter_core::baseline::{
 };
 
 use crate::history::store_failure;
-use crate::store::{self, Collector};
+use crate::store::{self, Collector, SchedulerTelemetry};
 use crate::{BenchTier, Failure, Payload, command_error, platform, write_json};
 
 const PRE_SAMPLE_WINDOW: Duration = Duration::from_millis(150);
@@ -33,6 +33,8 @@ struct StatusOutput {
     latest_collection_run_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     latest_collection_utc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scheduler_telemetry: Option<SchedulerTelemetry>,
     workload: WorkloadSpec,
     current_context: unfalter_core::baseline::SessionContext,
     baseline: BaselineAssessment,
@@ -133,10 +135,15 @@ pub(super) fn status(request_id: &str, json: bool) -> io::Result<u8> {
         Ok(assessment) => assessment,
         Err(error) => return command_error(request_id, json, store_failure(&error), &[]),
     };
+    let scheduler_telemetry = match store::read_scheduler_telemetry() {
+        Ok(telemetry) => telemetry,
+        Err(error) => return command_error(request_id, json, store_failure(&error), &[]),
+    };
     let output = StatusOutput {
         history_available: history.is_some(),
         latest_collection_run_id: history.as_ref().map(|(id, _)| *id),
         latest_collection_utc: history.map(|(_, ts)| ts),
+        scheduler_telemetry,
         workload,
         current_context,
         baseline,
@@ -170,6 +177,16 @@ pub(super) fn status(request_id: &str, json: bool) -> io::Result<u8> {
             output.current_context.key.profile
         )?;
         write_baseline_summary(&mut out, &output.baseline)?;
+        if let Some(telemetry) = &output.scheduler_telemetry {
+            writeln!(
+                out,
+                "Scheduled telemetry: {} launches ({} saved, {} not_due, {} no_session).",
+                telemetry.launch_count,
+                telemetry.work_saved_count,
+                telemetry.skipped_not_due_count,
+                telemetry.skipped_no_session_count,
+            )?;
+        }
         out.flush()?;
     }
     Ok(0)

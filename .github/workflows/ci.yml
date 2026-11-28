@@ -29,6 +29,10 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --locked --workspace --target ${{ matrix.target }}
       - run: cargo build --locked --release --workspace --target ${{ matrix.target }}
+      - run: python packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter.exe --out-dir target/pkg-verify --verify
+        if: runner.os == 'Windows'
+      - run: python3 packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter --out-dir target/pkg-verify --verify
+        if: runner.os == 'Linux'
 
   dependency-checks:
     name: Dependency advisories and licenses

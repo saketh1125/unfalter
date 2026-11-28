@@ -132,3 +132,51 @@ fn collect_rejects_a_held_writer_lease_without_inserting_a_run() {
     let run_id = first["data"]["run_id"].as_u64().unwrap();
     assert_eq!(next["data"]["run_id"], run_id + 1);
 }
+
+#[test]
+fn scheduled_collection_records_launch_and_skip_telemetry_in_status() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+
+    let first_sched = json(
+        home,
+        &["collect", "--tier", "light", "--scheduled", "--json"],
+        0,
+    );
+    if first_sched["status"] == "skipped" {
+        assert_eq!(first_sched["data"]["reason"], "no_interactive_session");
+        // Without a DB, no_interactive_session leaves state clean; once history exists, it records skips.
+        json(home, COLLECT, 0);
+        let second_sched = json(
+            home,
+            &["collect", "--tier", "light", "--scheduled", "--json"],
+            0,
+        );
+        assert_eq!(second_sched["status"], "skipped");
+        assert_eq!(second_sched["data"]["reason"], "no_interactive_session");
+
+        let status = json(home, &["status", "--json"], 0);
+        let telemetry = &status["data"]["scheduler_telemetry"];
+        assert_eq!(telemetry["launch_count"], 1);
+        assert_eq!(telemetry["work_saved_count"], 0);
+        assert_eq!(telemetry["skipped_no_session_count"], 1);
+    } else {
+        assert!(matches!(
+            first_sched["status"].as_str(),
+            Some("ok" | "partial")
+        ));
+        let second_sched = json(
+            home,
+            &["collect", "--tier", "light", "--scheduled", "--json"],
+            0,
+        );
+        assert_eq!(second_sched["status"], "skipped");
+        assert_eq!(second_sched["data"]["reason"], "not_due");
+
+        let status = json(home, &["status", "--json"], 0);
+        let telemetry = &status["data"]["scheduler_telemetry"];
+        assert_eq!(telemetry["launch_count"], 2);
+        assert_eq!(telemetry["work_saved_count"], 1);
+        assert_eq!(telemetry["skipped_not_due_count"], 1);
+    }
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Unfalter"
+    Manufacturer="Unfalter Contributors"
+    Version="0.1.0.0"
+    UpgradeCode="9f7a8b42-4f4c-4c8d-9d25-6f9c71e2a101"
+    Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Unfalter is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Programs\Unfalter">
+        <Component Id="UnfalterExe" Guid="2d28a3d8-30f6-41e0-87e1-3b7d39276102">
+          <File Id="unfalter.exe" Source="$(var.BinaryPath)" KeyPath="yes" />
+        </Component>
+        <Directory Id="DOCFOLDER" Name="docs">
+          <Component Id="UnfalterDocs" Guid="6e81d77b-58cc-4bb0-8a74-57fc8f06a103">
+            <File Source="LICENSE" />
+            <File Source="README.md" />
+            <File Source="SECURITY.md" />
+            <File Source="docs\compatibility-matrix.md" />
+            <File Source="docs\json-reference.md" />
+            <File Source="docs\install-and-uninstall.md" />
+            <File Source="docs\sample-report.html" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Unfalter CLI" Level="1">
+      <ComponentRef Id="UnfalterExe" />
+      <ComponentRef Id="UnfalterDocs" />
+    </Feature>
+  </Package>
+</Wix>

@@ -308,19 +308,7 @@ fn verify_unit(
         return Err(ScheduleError::Conflict);
     };
     let fragment = Path::new(fragment);
-    // Only treat user-writable drop-ins as a conflict indicator. System-provided
-    // drop-ins (under /usr/lib/, /run/systemd/, /etc/systemd/) are immutable and
-    // cannot be placed there by an ordinary user; treating them as conflicts causes
-    // spurious SCHEDULER_CONFLICT errors on distributions such as Fedora that ship
-    // global service.d drop-ins (e.g. 10-timeout-abort.conf).
-    let has_user_dropin = property(info, "DropInPaths").is_some_and(|paths| {
-        paths.split_ascii_whitespace().any(|p| {
-            !p.starts_with("/usr/lib/")
-                && !p.starts_with("/run/systemd/")
-                && !p.starts_with("/etc/systemd/")
-        })
-    });
-    if has_user_dropin
+    if has_user_dropin(info)
         || !read_unit(path)?.is_some_and(|contents| owned(&contents))
         || fs::canonicalize(fragment).map_err(io_error)?
             != fs::canonicalize(path).map_err(io_error)?
@@ -328,6 +316,21 @@ fn verify_unit(
         return Err(ScheduleError::Conflict);
     }
     Ok(())
+}
+
+// Only treat user-writable drop-ins as a conflict indicator. System-provided
+// drop-ins (under /usr/lib/, /run/systemd/, /etc/systemd/) are immutable and
+// cannot be placed there by an ordinary user; treating them as conflicts causes
+// spurious SCHEDULER_CONFLICT errors on distributions such as Fedora that ship
+// global service.d drop-ins (e.g. 10-timeout-abort.conf).
+fn has_user_dropin(info: &str) -> bool {
+    property(info, "DropInPaths").is_some_and(|paths| {
+        paths.split_ascii_whitespace().any(|p| {
+            !p.starts_with("/usr/lib/")
+                && !p.starts_with("/run/systemd/")
+                && !p.starts_with("/etc/systemd/")
+        })
+    })
 }
 
 fn timer_state(info: Option<&str>, directory: &Path) -> Result<JobState, ScheduleError> {
@@ -501,5 +504,19 @@ mod tests {
     #[test]
     fn last_result_is_absent_until_a_process_exits() {
         assert_eq!(last_exit_code("ExecMainCode=0\nExecMainStatus=0\n"), None);
+    }
+
+    #[test]
+    fn system_dropins_are_ignored_while_user_dropins_conflict() {
+        assert!(!has_user_dropin("DropInPaths=\n"));
+        assert!(!has_user_dropin(
+            "DropInPaths=/usr/lib/systemd/user/service.d/10-timeout-abort.conf\n"
+        ));
+        assert!(!has_user_dropin(
+            "DropInPaths=/run/systemd/user/service.d/00-default.conf /etc/systemd/user/service.d/site.conf\n"
+        ));
+        assert!(has_user_dropin(
+            "DropInPaths=/usr/lib/systemd/user/service.d/10-timeout-abort.conf /home/user/.config/systemd/user/unfalter-light.service.d/override.conf\n"
+        ));
     }
 }

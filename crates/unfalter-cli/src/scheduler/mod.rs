@@ -4,6 +4,7 @@ use clap::Subcommand;
 use serde::Serialize;
 use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
 
+use crate::store::{self, SchedulerTelemetry};
 use crate::{Failure, Payload, command_error, platform::state, write_json};
 
 #[cfg(target_os = "linux")]
@@ -46,6 +47,14 @@ pub(super) enum PowerSource {
 }
 
 impl PowerSource {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Ac => "ac",
+            Self::Battery => "battery",
+            Self::Unknown => "unknown",
+        }
+    }
+
     pub(super) fn interval_seconds(self) -> i64 {
         match self {
             Self::Ac => AC_INTERVAL,
@@ -101,6 +110,8 @@ struct ScheduleStatus {
     ac_interval_seconds: i64,
     battery_interval_seconds: i64,
     wake_system: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    telemetry: Option<SchedulerTelemetry>,
 }
 
 pub(super) fn run(
@@ -118,6 +129,7 @@ pub(super) fn run(
         Ok(job) => job,
         Err(error) => return command_error(request_id, json, failure(&error), &[]),
     };
+    let telemetry = store::read_scheduler_telemetry().ok().flatten();
     if json {
         let status = ScheduleStatus {
             job,
@@ -125,6 +137,7 @@ pub(super) fn run(
             ac_interval_seconds: AC_INTERVAL,
             battery_interval_seconds: BATTERY_INTERVAL,
             wake_system: false,
+            telemetry,
         };
         write_json(request_id, "ok", Payload::Data(&status))?;
     } else {
@@ -145,6 +158,16 @@ pub(super) fn run(
         }
         if let Some(result) = job.last_result {
             writeln!(out, "Last scheduler result: {result}.")?;
+        }
+        if let Some(telemetry) = telemetry {
+            writeln!(
+                out,
+                "Scheduled telemetry: {} launches ({} saved, {} not_due, {} no_session).",
+                telemetry.launch_count,
+                telemetry.work_saved_count,
+                telemetry.skipped_not_due_count,
+                telemetry.skipped_no_session_count,
+            )?;
         }
         out.flush()?;
     }

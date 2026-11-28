@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Unfalter Machine Check</title><style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.55; }
+h1, h2, h3 { line-height: 1.2; }
+a { color: LinkText; }
+article { border: 1px solid GrayText; border-radius: .4rem; padding: 1rem; margin: 1rem 0; }
+article h3 { margin: 0; }
+article p:last-child { margin-bottom: 0; }
+code { overflow-wrap: anywhere; }
+</style></head><body><main>
+<h1>Unfalter Machine Check</h1><p><time datetime="2026-11-28T00:00:00Z">2026-11-28T00:00:00Z</time> · Measurements available</p>
+<h2>Findings</h2>
+<article><h3>The system volume has 10% or less available space.</h3><p>Review space usage with the operating system&#39;s storage tools.</p><p>Free space can also be limited by a storage quota.</p><p><code>DISK-001</code> · HIGH confidence · <a href="#system-volume:volume.available_ratio">View evidence</a></p></article>
+<article><h3>The reported full-charge capacity is below 80% of design capacity.</h3><p>Check the battery with your manufacturer&#39;s diagnostics if runtime has declined.</p><p>Battery firmware estimates can vary. Confirm the result before replacing hardware.</p><p><code>BAT-001</code> · MEDIUM confidence · <a href="#battery-1:battery.full_charge_ratio">View evidence</a></p></article>
+<h2>Evidence and coverage</h2>
+<article id="system-volume:volume.available_ratio"><h3>System volume available space</h3><p>5.0% (5368709120 / 107374182400 bytes)</p><p>VALID · <code>fixture.volume</code></p></article>
+<article id="battery-1:battery.full_charge_ratio"><h3>Battery full-charge capacity</h3><p>70.0% (35000 / 50000 milliwatt hours)</p><p>VALID · <code>fixture.battery</code></p></article>
+</main></body></html>

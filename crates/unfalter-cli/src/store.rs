@@ -19,7 +19,8 @@ use crate::platform::state;
 const DATABASE: &str = "history.sqlite3";
 const APPLICATION_ID: i32 = 0x554E_464C; // UNFL
 const SCHEMA_VERSION_V1: u32 = 1;
-const SCHEMA_VERSION: u32 = 2;
+const SCHEMA_VERSION_V2: u32 = 2;
+const SCHEMA_VERSION: u32 = 3;
 const RETAIN_SECONDS: i64 = 48 * 60 * 60;
 const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 // Reserve room for a full-database WAL transaction within the combined 100 MiB budget.
@@ -90,6 +91,20 @@ const SCHEMA_V1_TO_V2: &str = "
         ON benchmark_sessions(baseline_key_id, sampled_at_unix, id);
 ";
 
+const SCHEMA_V2_TO_V3: &str = "
+    CREATE TABLE scheduler_stats (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        launch_count INTEGER NOT NULL DEFAULT 0,
+        work_saved_count INTEGER NOT NULL DEFAULT 0,
+        skipped_not_due_count INTEGER NOT NULL DEFAULT 0,
+        skipped_no_session_count INTEGER NOT NULL DEFAULT 0,
+        last_launch_utc TEXT,
+        last_outcome TEXT,
+        last_power_source TEXT,
+        last_skip_reason TEXT
+    );
+";
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error {
     #[error(transparent)]
@@ -120,10 +135,34 @@ pub(crate) struct SavedCheck {
     pub(crate) data: CheckData,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct SchedulerTelemetry {
+    pub(crate) launch_count: u64,
+    pub(crate) work_saved_count: u64,
+    pub(crate) skipped_not_due_count: u64,
+    pub(crate) skipped_no_session_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_launch_utc: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_power_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_skip_reason: Option<String>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum ScheduledOutcome {
+    WorkSaved,
+    SkippedNotDue,
+    SkippedNoSession,
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum SchemaState {
     Empty,
     V1,
+    V2,
     Current,
 }
 
@@ -154,6 +193,15 @@ impl Collector {
         }
     }
 
+    pub(crate) fn try_acquire_if_db_exists() -> Result<Option<Self>, Error> {
+        let directory = state::directory()?;
+        let path = directory.join(DATABASE);
+        if file_size(&path)? == 0 {
+            return Ok(None);
+        }
+        Self::acquire().map(Some)
+    }
+
     pub(crate) fn latest_sample_unix(&self) -> Result<Option<i64>, Error> {
         let Some(db) = reader(&self.path)? else {
             return Ok(None);
@@ -176,6 +224,7 @@ impl Collector {
         sampled_at: &str,
         unix_time: i64,
         data: &CheckData,
+        scheduled_power: Option<&str>,
     ) -> Result<i64, Error> {
         let (mut db, initialize) = self.open_writable()?;
         write_run(
@@ -184,7 +233,31 @@ impl Collector {
             sampled_at,
             unix_time,
             &data.observations,
+            scheduled_power,
         )
+    }
+
+    pub(crate) fn record_scheduled_skip(
+        &self,
+        outcome: ScheduledOutcome,
+        sampled_at_utc: &str,
+        power_source: Option<&str>,
+        skip_reason: &str,
+    ) -> Result<(), Error> {
+        let (mut db, initialize) = self.open_writable()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if initialize {
+            initialize_current_schema(&tx)?;
+        }
+        record_scheduler_tx(
+            &tx,
+            outcome,
+            sampled_at_utc,
+            power_source,
+            Some(skip_reason),
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub(crate) fn check_calibration_ready(
@@ -249,7 +322,11 @@ impl Collector {
         let initialize = match schema_state(&db)? {
             SchemaState::Empty => true,
             SchemaState::V1 => {
-                migrate_v1_to_v2(&mut db, &self.path)?;
+                migrate_to_current(&mut db, &self.path, SCHEMA_VERSION_V1)?;
+                false
+            }
+            SchemaState::V2 => {
+                migrate_to_current(&mut db, &self.path, SCHEMA_VERSION_V2)?;
                 false
             }
             SchemaState::Current => false,
@@ -336,13 +413,52 @@ pub(crate) fn read_baseline_assessment_at(
         SchemaState::Empty | SchemaState::V1 => {
             return Ok(assess_baseline(key, metric_kind, &[], &[]));
         }
-        SchemaState::Current => {}
+        SchemaState::V2 | SchemaState::Current => {}
     }
     let key_id = key.canonical_id();
     let sessions = load_sessions(&tx, &key_id)?;
     let references = load_references(&tx, &key_id)?;
     tx.commit()?;
     Ok(assess_baseline(key, metric_kind, &sessions, &references))
+}
+
+pub(crate) fn read_scheduler_telemetry() -> Result<Option<SchedulerTelemetry>, Error> {
+    let path = state::directory()?.join(DATABASE);
+    read_scheduler_telemetry_at(&path)
+}
+
+pub(crate) fn read_scheduler_telemetry_at(
+    path: &Path,
+) -> Result<Option<SchedulerTelemetry>, Error> {
+    let Some(db) = reader(path)? else {
+        return Ok(None);
+    };
+    match schema_state(&db)? {
+        SchemaState::Empty | SchemaState::V1 | SchemaState::V2 => return Ok(None),
+        SchemaState::Current => {}
+    }
+    let row = db
+        .query_row(
+            "SELECT launch_count, work_saved_count, skipped_not_due_count,
+                    skipped_no_session_count, last_launch_utc, last_outcome,
+                    last_power_source, last_skip_reason
+             FROM scheduler_stats WHERE id = 1",
+            [],
+            |row| {
+                Ok(SchedulerTelemetry {
+                    launch_count: row.get::<_, i64>(0)?.max(0) as u64,
+                    work_saved_count: row.get::<_, i64>(1)?.max(0) as u64,
+                    skipped_not_due_count: row.get::<_, i64>(2)?.max(0) as u64,
+                    skipped_no_session_count: row.get::<_, i64>(3)?.max(0) as u64,
+                    last_launch_utc: row.get(4)?,
+                    last_outcome: row.get(5)?,
+                    last_power_source: row.get(6)?,
+                    last_skip_reason: row.get(7)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(row)
 }
 
 fn reader(path: &Path) -> Result<Option<Connection>, Error> {
@@ -367,6 +483,7 @@ fn schema_state(db: &Connection) -> Result<SchemaState, Error> {
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match (application, version) {
         (APPLICATION_ID, SCHEMA_VERSION) => Ok(SchemaState::Current),
+        (APPLICATION_ID, SCHEMA_VERSION_V2) => Ok(SchemaState::V2),
         (APPLICATION_ID, SCHEMA_VERSION_V1) => Ok(SchemaState::V1),
         (0, 0) => {
             let empty: bool = db.query_row(
@@ -384,11 +501,21 @@ fn schema_state(db: &Connection) -> Result<SchemaState, Error> {
     }
 }
 
-fn backup_and_verify_v1(db: &Connection, db_path: &Path) -> Result<PathBuf, Error> {
+fn backup_and_verify(db: &Connection, db_path: &Path, from_version: u32) -> Result<PathBuf, Error> {
     let parent = db_path.parent().ok_or(Error::MigrationBackupFailed)?;
     let expected_runs: i64 = db.query_row("SELECT count(*) FROM runs", [], |row| row.get(0))?;
     let expected_obs: i64 =
         db.query_row("SELECT count(*) FROM observations", [], |row| row.get(0))?;
+    let expected_v2 = if from_version >= SCHEMA_VERSION_V2 {
+        let baselines: i64 =
+            db.query_row("SELECT count(*) FROM baselines", [], |row| row.get(0))?;
+        let sessions: i64 = db.query_row("SELECT count(*) FROM benchmark_sessions", [], |row| {
+            row.get(0)
+        })?;
+        Some((baselines, sessions))
+    } else {
+        None
+    };
 
     let temp_backup = tempfile::NamedTempFile::new_in(parent)?;
     let temp_path = temp_backup.path().to_path_buf();
@@ -398,7 +525,7 @@ fn backup_and_verify_v1(db: &Connection, db_path: &Path) -> Result<PathBuf, Erro
         backup.run_to_completion(1024, Duration::from_millis(5), None)?;
     }
 
-    // Verify the backup independently before mutating the live v1 database.
+    // Verify the backup independently before mutating the live database.
     {
         let verify = open(&temp_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let app_id: i32 = verify.pragma_query_value(None, "application_id", |row| row.get(0))?;
@@ -409,16 +536,27 @@ fn backup_and_verify_v1(db: &Connection, db_path: &Path) -> Result<PathBuf, Erro
         let obs: i64 =
             verify.query_row("SELECT count(*) FROM observations", [], |row| row.get(0))?;
         if app_id != APPLICATION_ID
-            || user_ver != SCHEMA_VERSION_V1
+            || user_ver != from_version
             || !integrity.eq_ignore_ascii_case("ok")
             || runs != expected_runs
             || obs != expected_obs
         {
             return Err(Error::MigrationBackupFailed);
         }
+        if let Some((expected_baselines, expected_sessions)) = expected_v2 {
+            let baselines: i64 =
+                verify.query_row("SELECT count(*) FROM baselines", [], |row| row.get(0))?;
+            let sessions: i64 =
+                verify.query_row("SELECT count(*) FROM benchmark_sessions", [], |row| {
+                    row.get(0)
+                })?;
+            if baselines != expected_baselines || sessions != expected_sessions {
+                return Err(Error::MigrationBackupFailed);
+            }
+        }
     }
 
-    let backup_path = db_path.with_extension("v1-backup.sqlite3");
+    let backup_path = db_path.with_extension(format!("v{from_version}-backup.sqlite3"));
     if backup_path.exists() {
         let _ = std::fs::remove_file(&backup_path);
     }
@@ -429,10 +567,19 @@ fn backup_and_verify_v1(db: &Connection, db_path: &Path) -> Result<PathBuf, Erro
     Ok(backup_path)
 }
 
-fn migrate_v1_to_v2(db: &mut Connection, db_path: &Path) -> Result<PathBuf, Error> {
-    let backup_path = backup_and_verify_v1(db, db_path)?;
+fn migrate_to_current(
+    db: &mut Connection,
+    db_path: &Path,
+    from_version: u32,
+) -> Result<PathBuf, Error> {
+    let backup_path = backup_and_verify(db, db_path, from_version)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute_batch(SCHEMA_V1_TO_V2)?;
+    if from_version < SCHEMA_VERSION_V2 {
+        tx.execute_batch(SCHEMA_V1_TO_V2)?;
+    }
+    if from_version < SCHEMA_VERSION {
+        tx.execute_batch(SCHEMA_V2_TO_V3)?;
+    }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     Ok(backup_path)
@@ -464,11 +611,52 @@ fn file_size(path: &Path) -> io::Result<u64> {
     }
 }
 
-fn initialize_v2_schema(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+fn initialize_current_schema(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
     tx.execute_batch(SCHEMA_V1)?;
     tx.execute_batch(SCHEMA_V1_TO_V2)?;
+    tx.execute_batch(SCHEMA_V2_TO_V3)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+fn record_scheduler_tx(
+    tx: &rusqlite::Transaction<'_>,
+    outcome: ScheduledOutcome,
+    sampled_at_utc: &str,
+    power_source: Option<&str>,
+    skip_reason: Option<&str>,
+) -> Result<(), Error> {
+    let (work_inc, not_due_inc, no_session_inc, outcome_label) = match outcome {
+        ScheduledOutcome::WorkSaved => (1i64, 0i64, 0i64, "work_saved"),
+        ScheduledOutcome::SkippedNotDue => (0, 1, 0, "skipped_not_due"),
+        ScheduledOutcome::SkippedNoSession => (0, 0, 1, "skipped_no_session"),
+    };
+    tx.execute(
+        "INSERT INTO scheduler_stats(
+            id, launch_count, work_saved_count, skipped_not_due_count,
+            skipped_no_session_count, last_launch_utc, last_outcome,
+            last_power_source, last_skip_reason
+        ) VALUES (1, 1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(id) DO UPDATE SET
+            launch_count = scheduler_stats.launch_count + 1,
+            work_saved_count = scheduler_stats.work_saved_count + excluded.work_saved_count,
+            skipped_not_due_count = scheduler_stats.skipped_not_due_count + excluded.skipped_not_due_count,
+            skipped_no_session_count = scheduler_stats.skipped_no_session_count + excluded.skipped_no_session_count,
+            last_launch_utc = excluded.last_launch_utc,
+            last_outcome = excluded.last_outcome,
+            last_power_source = excluded.last_power_source,
+            last_skip_reason = excluded.last_skip_reason",
+        params![
+            work_inc,
+            not_due_inc,
+            no_session_inc,
+            sampled_at_utc,
+            outcome_label,
+            power_source,
+            skip_reason,
+        ],
+    )?;
     Ok(())
 }
 
@@ -478,10 +666,11 @@ fn write_run(
     sampled_at: &str,
     unix_time: i64,
     observations: &[Observation],
+    scheduled_power: Option<&str>,
 ) -> Result<i64, Error> {
     let transaction = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if initialize {
-        initialize_v2_schema(&transaction)?;
+        initialize_current_schema(&transaction)?;
     }
     transaction.execute(
         "DELETE FROM runs WHERE sampled_at_unix < ?1",
@@ -502,6 +691,15 @@ fn write_run(
                 serde_json::to_string(observation)?
             ])?;
         }
+    }
+    if let Some(power) = scheduled_power {
+        record_scheduler_tx(
+            &transaction,
+            ScheduledOutcome::WorkSaved,
+            sampled_at,
+            Some(power),
+            None,
+        )?;
     }
     transaction.commit()?;
     Ok(run_id)
@@ -524,7 +722,7 @@ fn record_session_tx(
 ) -> Result<(RecordedSession, BaselineAssessment), Error> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if initialize {
-        initialize_v2_schema(&tx)?;
+        initialize_current_schema(&tx)?;
     }
     let key_id = context.key.canonical_id();
     let key_json = serde_json::to_string(&context.key)?;
@@ -1133,9 +1331,10 @@ mod tests {
     fn successful_collection_prunes_expired_runs_and_evidence() {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
-        let first = write_run(&mut db, true, TIME, 0, &[reading()]).unwrap();
-        let edge = write_run(&mut db, false, TIME, 1, &[reading()]).unwrap();
-        let latest = write_run(&mut db, false, TIME, RETAIN_SECONDS + 1, &[reading()]).unwrap();
+        let first = write_run(&mut db, true, TIME, 0, &[reading()], None).unwrap();
+        let edge = write_run(&mut db, false, TIME, 1, &[reading()], None).unwrap();
+        let latest =
+            write_run(&mut db, false, TIME, RETAIN_SECONDS + 1, &[reading()], None).unwrap();
 
         assert!(first < edge && edge < latest);
         assert_eq!(
@@ -1153,7 +1352,7 @@ mod tests {
         let mut db = Connection::open_in_memory().unwrap();
         db.execute_batch("PRAGMA page_size=512; PRAGMA foreign_keys=ON;")
             .unwrap();
-        let first = write_run(&mut db, true, TIME, 0, &[reading()]).unwrap();
+        let first = write_run(&mut db, true, TIME, 0, &[reading()], None).unwrap();
         let pages: u32 = db
             .pragma_query_value(None, "page_count", |row| row.get(0))
             .unwrap();
@@ -1167,6 +1366,7 @@ mod tests {
             TIME,
             RETAIN_SECONDS + 1,
             &[reading(), oversized],
+            None,
         )
         .unwrap_err();
         assert!(
@@ -1249,9 +1449,9 @@ mod tests {
         assert_eq!(pre_export.sampled_at_utc, TIME);
         assert!(!path.with_extension("v1-backup.sqlite3").exists());
 
-        // Migrate v1 -> v2 and record a calibration session.
+        // Migrate v1 -> current and record a calibration session.
         let mut db = Connection::open(&path).unwrap();
-        let backup_path = migrate_v1_to_v2(&mut db, &path).unwrap();
+        let backup_path = migrate_to_current(&mut db, &path, SCHEMA_VERSION_V1).unwrap();
         assert!(backup_path.exists());
         let backup = open(&backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let backup_ver: u32 = backup
@@ -1538,6 +1738,79 @@ mod tests {
         assert_eq!(
             finding.state,
             unfalter_core::baseline::FindingLifecycle::Open
+        );
+    }
+
+    #[test]
+    fn migrates_v2_database_with_verified_backup_and_tracks_scheduled_telemetry() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(DATABASE);
+        {
+            let mut db = Connection::open(&path).unwrap();
+            db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+                .unwrap();
+            let tx = db.transaction().unwrap();
+            tx.execute_batch(SCHEMA_V1).unwrap();
+            tx.execute_batch(SCHEMA_V1_TO_V2).unwrap();
+            tx.pragma_update(None, "application_id", APPLICATION_ID)
+                .unwrap();
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION_V2)
+                .unwrap();
+            tx.commit().unwrap();
+        }
+        assert_eq!(read_scheduler_telemetry_at(&path).unwrap(), None);
+
+        let mut db = Connection::open(&path).unwrap();
+        let backup_path = migrate_to_current(&mut db, &path, SCHEMA_VERSION_V2).unwrap();
+        assert!(backup_path.exists());
+        let backup = open(&backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let backup_ver: u32 = backup
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(backup_ver, 2);
+
+        write_run(
+            &mut db,
+            false,
+            TIME,
+            1_700_000_000,
+            &[reading()],
+            Some("ac"),
+        )
+        .unwrap();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        record_scheduler_tx(
+            &tx,
+            ScheduledOutcome::SkippedNotDue,
+            "2026-11-28T00:01:00Z",
+            Some("ac"),
+            Some("not_due"),
+        )
+        .unwrap();
+        record_scheduler_tx(
+            &tx,
+            ScheduledOutcome::SkippedNoSession,
+            "2026-11-28T00:06:00Z",
+            None,
+            Some("no_interactive_session"),
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        let telemetry = read_scheduler_telemetry_at(&path).unwrap().unwrap();
+        assert_eq!(telemetry.launch_count, 3);
+        assert_eq!(telemetry.work_saved_count, 1);
+        assert_eq!(telemetry.skipped_not_due_count, 1);
+        assert_eq!(telemetry.skipped_no_session_count, 1);
+        assert_eq!(
+            telemetry.last_outcome.as_deref(),
+            Some("skipped_no_session")
+        );
+        assert_eq!(
+            telemetry.last_skip_reason.as_deref(),
+            Some("no_interactive_session")
         );
     }
 }
