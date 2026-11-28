@@ -1,6 +1,6 @@
 {
   "identifier": "machine-check",
-  "description": "Run a local diagnostic and save its report from the main window.",
+  "description": "Read local diagnostics, save the displayed report, and open the native drive utility.",
   "windows": ["main"],
-  "permissions": ["allow-run-machine-check", "allow-save-machine-check"]
+  "permissions": ["allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility"]
 }

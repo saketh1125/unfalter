@@ -23,10 +23,11 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Power::{
-    BATTERY_CAPACITY_RELATIVE, BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BATTERY_TAG_INVALID,
-    BATTERY_UNKNOWN_CAPACITY, BatteryInformation, GUID_DEVICE_BATTERY, GetSystemPowerStatus,
-    IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, PowerGetActiveScheme,
-    SYSTEM_POWER_STATUS,
+    BATTERY_CAPACITY_RELATIVE, BATTERY_CHARGING, BATTERY_DISCHARGING, BATTERY_INFORMATION,
+    BATTERY_POWER_ON_LINE, BATTERY_QUERY_INFORMATION, BATTERY_STATUS, BATTERY_TAG_INVALID,
+    BATTERY_UNKNOWN_CAPACITY, BATTERY_WAIT_STATUS, BatteryInformation, GUID_DEVICE_BATTERY,
+    GetSystemPowerStatus, IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_STATUS,
+    IOCTL_BATTERY_QUERY_TAG, PowerGetActiveScheme, SYSTEM_POWER_STATUS,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
@@ -34,6 +35,8 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
 use windows_sys::core::GUID;
+
+use crate::dashboard::BatteryDetail;
 
 pub(super) const VOLUME_SOURCE: &str = "windows.get_disk_free_space_ex";
 pub(super) const BATTERY_SOURCE: &str = "windows.battery_class";
@@ -89,6 +92,14 @@ pub(super) fn volume() -> Probe<VolumeReading> {
 }
 
 pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
+    enumerate_batteries(|handle, tag| normalize_capacity(query_battery_info(handle, tag)?))
+}
+
+pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
+    enumerate_batteries(read_battery_detail)
+}
+
+fn enumerate_batteries<T>(read: impl Fn(HANDLE, u32) -> Probe<T>) -> Vec<Probe<T>> {
     let paths = match battery_paths() {
         Ok(paths) => paths,
         Err(error) => return vec![Err(error)],
@@ -116,7 +127,7 @@ pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
 
     let readings: Vec<_> = interfaces
         .into_iter()
-        .filter_map(|path| match read_battery(path) {
+        .filter_map(|path| match with_battery(path, &read) {
             Ok(Some(reading)) => Some(Ok(reading)),
             Ok(None) => None,
             Err(error) => Some(Err(error)),
@@ -175,7 +186,7 @@ fn battery_paths() -> Probe<Vec<u16>> {
     ))
 }
 
-fn read_battery(path: &[u16]) -> Probe<Option<BatteryReading>> {
+fn with_battery<T>(path: &[u16], read: &impl Fn(HANDLE, u32) -> Probe<T>) -> Probe<Option<T>> {
     if path.last() != Some(&0) {
         return Err(ProbeError::new(
             Quality::Invalid,
@@ -213,6 +224,10 @@ fn read_battery(path: &[u16]) -> Probe<Option<BatteryReading>> {
         return Err(ProbeError::new(Quality::Invalid, "invalid battery tag"));
     }
 
+    read(handle, tag).map(Some)
+}
+
+fn query_battery_info(handle: HANDLE, tag: u32) -> Probe<BATTERY_INFORMATION> {
     let request = BATTERY_QUERY_INFORMATION {
         BatteryTag: tag,
         InformationLevel: BatteryInformation,
@@ -223,7 +238,56 @@ fn read_battery(path: &[u16]) -> Probe<Option<BatteryReading>> {
     unsafe { query(handle, IOCTL_BATTERY_QUERY_INFORMATION, &request, &mut info) }
         .map_err(|error| error.probe("could not read battery capacity"))?;
 
-    normalize_capacity(info).map(Some)
+    Ok(info)
+}
+
+fn read_battery_detail(handle: HANDLE, tag: u32) -> Probe<BatteryDetail> {
+    let mut status = BATTERY_STATUS::default();
+    let request = BATTERY_WAIT_STATUS {
+        BatteryTag: tag,
+        ..BATTERY_WAIT_STATUS::default()
+    };
+    // SAFETY: The live battery handle is synchronous. This IOCTL writes a BATTERY_STATUS.
+    let has_status =
+        unsafe { query(handle, IOCTL_BATTERY_QUERY_STATUS, &request, &mut status) }.is_ok();
+    let info = match query_battery_info(handle, tag) {
+        Ok(info) => Some(info),
+        Err(_) if has_status => None,
+        Err(error) => return Err(error),
+    };
+    let charge_percent = info
+        .filter(|info| {
+            has_status
+                && status.Capacity != BATTERY_UNKNOWN_CAPACITY
+                && ![0, BATTERY_UNKNOWN_CAPACITY].contains(&info.FullChargedCapacity)
+        })
+        .map(|info| {
+            (f64::from(status.Capacity) / f64::from(info.FullChargedCapacity) * 100.0).min(100.0)
+        });
+    let state = if !has_status {
+        None
+    } else if status.PowerState & BATTERY_CHARGING != 0 {
+        Some("Charging")
+    } else if status.PowerState & BATTERY_DISCHARGING != 0 {
+        Some("Discharging")
+    } else if status.PowerState & BATTERY_POWER_ON_LINE != 0 {
+        Some(if charge_percent == Some(100.0) {
+            "Full"
+        } else {
+            "Not charging"
+        })
+    } else {
+        None
+    };
+    // A zero cycle count is ambiguous on Windows, which uses it for unsupported counters.
+    let cycles = info.and_then(|info| (info.CycleCount != 0).then_some(u64::from(info.CycleCount)));
+    let capacity = info.and_then(|info| normalize_capacity(info).ok());
+    Ok(BatteryDetail::from_readings(
+        capacity,
+        charge_percent,
+        cycles,
+        state,
+    ))
 }
 
 fn normalize_capacity(info: BATTERY_INFORMATION) -> Probe<BatteryReading> {

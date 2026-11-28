@@ -5,21 +5,22 @@ use std::sync::{Arc, Mutex, TryLockError};
 
 use tauri::{Manager, WebviewWindow, async_runtime::spawn_blocking};
 use tauri_plugin_dialog::DialogExt;
-use unfalter_cli::MachineCheck;
+use unfalter_cli::dashboard::{DashboardSnapshot, Observation, open_drive_utility, sample_memory};
 
 #[derive(Default)]
-struct CurrentCheck(Mutex<Option<Arc<MachineCheck>>>);
+struct CurrentSnapshot(Mutex<Option<Arc<DashboardSnapshot>>>);
 
 #[tauri::command]
-async fn run_machine_check(window: WebviewWindow) -> Result<Arc<MachineCheck>, &'static str> {
+async fn refresh_dashboard(window: WebviewWindow) -> Result<Arc<DashboardSnapshot>, &'static str> {
     spawn_blocking(move || {
-        let state = window.state::<CurrentCheck>();
+        let state = window.state::<CurrentSnapshot>();
         let mut current = match state.0.try_lock() {
             Ok(current) => current,
             Err(TryLockError::WouldBlock) => return Err("Machine Check is already running."),
             Err(TryLockError::Poisoned(_)) => return Err("Reopen Unfalter to run another check."),
         };
-        let sample = Arc::new(MachineCheck::run().map_err(|_| "Machine Check could not start.")?);
+        let sample =
+            Arc::new(DashboardSnapshot::run().map_err(|_| "The dashboard could not refresh.")?);
         *current = Some(Arc::clone(&sample));
         Ok(sample)
     })
@@ -28,26 +29,26 @@ async fn run_machine_check(window: WebviewWindow) -> Result<Arc<MachineCheck>, &
 }
 
 #[tauri::command]
-async fn save_machine_check(
+async fn save_dashboard(
     window: WebviewWindow,
     sampled_at_utc: String,
 ) -> Result<bool, &'static str> {
     spawn_blocking(move || {
-        let state = window.state::<CurrentCheck>();
+        let state = window.state::<CurrentSnapshot>();
         let sample = state
             .0
             .lock()
             .map_err(|_| "Reopen Unfalter to save a report.")?
             .as_ref()
-            .filter(|sample| sample.sampled_at_utc() == sampled_at_utc)
+            .filter(|sample| sample.check.sampled_at_utc() == sampled_at_utc)
             .cloned()
             .ok_or("Run Machine Check again before saving a report.")?;
         let Some(path) = window
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("Save Machine Check report")
-            .set_file_name("unfalter-machine-check.html")
+            .set_title("Save Unfalter system report")
+            .set_file_name("unfalter-system-report.html")
             .add_filter("HTML report", &["html"])
             .blocking_save_file()
         else {
@@ -74,13 +75,62 @@ async fn save_machine_check(
     .map_err(|_| "The report could not be saved.")?
 }
 
+#[tauri::command]
+async fn read_memory() -> Result<Observation, &'static str> {
+    spawn_blocking(|| sample_memory().map_err(|_| "The memory reading is unavailable."))
+        .await
+        .map_err(|_| "The memory reading did not finish.")?
+}
+
+#[tauri::command]
+async fn open_storage_utility() -> Result<(), &'static str> {
+    spawn_blocking(|| open_drive_utility().map_err(|_| "The system drive utility could not open."))
+        .await
+        .map_err(|_| "The system drive utility could not open.")?
+}
+
 fn main() -> tauri::Result<()> {
-    tauri::Builder::default()
-        .manage(CurrentCheck::default())
+    let app = tauri::Builder::default();
+    #[cfg(windows)]
+    let app = app.setup(|app| {
+        if let Some(window) = app.get_webview_window("main") {
+            set_caption_colors(&window);
+        }
+        Ok(())
+    });
+    app.manage(CurrentSnapshot::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            run_machine_check,
-            save_machine_check
+            refresh_dashboard,
+            save_dashboard,
+            read_memory,
+            open_storage_utility
         ])
         .run(tauri::generate_context!())
+}
+
+#[cfg(windows)]
+fn set_caption_colors(window: &WebviewWindow) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
+    };
+
+    let Ok(handle) = window.hwnd() else {
+        return;
+    };
+    for (attribute, color) in [
+        (DWMWA_CAPTION_COLOR, 0x0018_1818u32),
+        (DWMWA_BORDER_COLOR, 0x0030_3030),
+        (DWMWA_TEXT_COLOR, 0x00f1_f1f1),
+    ] {
+        // SAFETY: the window is live and each color attribute points to one COLORREF.
+        unsafe {
+            DwmSetWindowAttribute(
+                handle.0,
+                attribute as u32,
+                std::ptr::from_ref(&color).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+    }
 }

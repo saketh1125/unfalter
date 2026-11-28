@@ -1,6 +1,13 @@
 # Unfalter desktop
 
-Unfalter Desktop runs Machine Check and shows the storage and battery readings, evidence coverage, and findings from the shared Rust engine. Save HTML report exports the displayed scan to the file you select. It preserves any existing destination file. The app works offline once installed and runs as a standard user.
+Unfalter Desktop opens to a live local overview. Select a card or a sidebar item to inspect the readings behind it.
+
+- **Storage** shows system volume capacity, individual physical drives, and health, wear, temperature, powered-on hours, power cycles, and discard support when the device exposes them. Windows reads NVMe telemetry through the storage driver. Linux adds SMART telemetry when `smartctl` is present, the device is active, and the user already has read access.
+- **Battery** shows current charge and capacity health separately, with per-pack cycle counts, charging state, and design capacity when available.
+- **Performance** shows a foreground memory chart. Windows reports available physical memory. Linux reports memory pressure with a 10-second kernel averaging window. Sampling stops when you leave the view.
+- **Export HTML** saves the displayed scan as a self-contained system report. It preserves any existing destination file.
+
+The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
 ## Build the Windows MSI
 
@@ -19,7 +26,7 @@ The MSI is in the workspace's `target/x86_64-pc-windows-msvc/release/bundle/msi/
 
 The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use the installed GTK 3 and WebKitGTK 4.1 and the desktop's XDG file picker portal. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI.
 
-With Node 24.11.0 and Rustup installed, run from this directory on an Ubuntu 22.04 x64 build host:
+Use the commands below on an Ubuntu 22.04 x64 build host with Node 24.11.0 and Rustup installed.
 
 ```sh
 sudo apt-get update
@@ -29,12 +36,12 @@ npm ci
 npm run tauri -- build --ci --no-sign --target x86_64-unknown-linux-gnu --bundles deb rpm -- --locked
 ```
 
-The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bundle/` directory. The Desktop Linux candidate workflow uploads both unsigned packages and `SHA256SUMS`. From the extracted artifact directory, verify the checksum and install the package for your distribution:
+The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bundle/` directory. The Desktop Linux candidate workflow uploads both unsigned packages and `SHA256SUMS`. Use the extracted artifact directory to verify the checksums and install the package for your distribution.
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.1.0-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.1.0_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.2.0-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.2.0_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.
@@ -52,8 +59,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not generate desktop contracts.' }
 ## Validate the installer
 
 1. Verify the MSI checksum, install it, and open Unfalter as a standard user.
-2. Run Machine Check. Compare storage and battery coverage and readings with `unfalter check --json` from the CLI. Free space can change between samples.
-3. Run again, save the HTML report to a user folder, and verify the report shows that scan's timestamp and findings. Open it while offline. Cancel a second save, then try the same filename and verify the original stays intact.
+2. Verify that Overview refreshes when opened. Follow Storage, Battery, and Performance cards and check their readings. Compare system volume and battery capacity health with `unfalter check --json`. Where available, compare the drive counters and charging state with system diagnostics. Start and stop the live memory chart.
+3. Refresh, export the HTML report, and check that the timestamp and measurements match the displayed scan. Open it while offline. Cancel a second save, then try the same filename and verify the original stays intact.
 4. Close Unfalter and verify its desktop process exits. Uninstall it and verify the application menu entry is removed.
 5. On the lower-spec laptop, record cold startup time, scan time, idle RAM including its WebView2 processes, and any visible stalls.
 

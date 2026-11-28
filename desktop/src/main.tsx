@@ -1,168 +1,391 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { MachineCheck, Observation, Quality } from './contracts';
+import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
 import icon from '../src-tauri/icons/icon.png';
 import './styles.css';
 
-const percentage = new Intl.NumberFormat(undefined, {
-  style: 'percent',
-  maximumFractionDigits: 1,
-});
+const sections = ['Overview', 'Storage', 'Battery', 'Performance'] as const;
+type Section = (typeof sections)[number];
+type Glyph = Section | 'Refresh' | 'Export' | 'Arrow' | 'Check' | 'Warning';
 
-const sampleTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium',
-  timeStyle: 'medium',
-});
-
-const coverage: Record<Quality, string> = {
-  VALID: 'Measured',
-  ABSENT: 'Not detected',
-  UNSUPPORTED: 'Unsupported',
-  DENIED: 'Permission denied',
-  INVALID: 'Invalid reading',
-  UNAVAILABLE: 'Unavailable',
+const paths: Record<Glyph, ReactNode> = {
+  Overview: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+  Storage: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h18m-14 3h1m4 0h1"/></>,
+  Battery: <><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4M6 11v2m4-2v2m4-2v2"/></>,
+  Performance: <path d="M2 12h5l3-7 4 14 3-7h5"/>,
+  Refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M20 12a8 8 0 0 0-13-6M4 12a8 8 0 0 0 13 6"/></>,
+  Export: <path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>,
+  Arrow: <path d="M8 4l8 8-8 8"/>,
+  Check: <path d="m5 12 4 4L19 6"/>,
+  Warning: <><path d="M10.5 4.4l-8 14A1.1 1.1 0 0 0 3.4 20h17.2a1.1 1.1 0 0 0 .9-1.6l-8-14a1.7 1.7 0 0 0-3 0Z"/><path d="M12 9v4m0 3h.01"/></>,
 };
 
-const checkCoverage: Record<MachineCheck['status'], string> = {
-  ok: 'Check complete',
-  partial: 'Some measurements unavailable',
-  error: 'Could not measure this machine',
-};
-
-function readingName(item: Observation) {
-  if (item.metric_id === 'volume.available_ratio') return 'System drive free space';
-  if (item.metric_id === 'battery.full_charge_ratio') {
-    return `Battery capacity (${item.entity_id.replace('battery-', 'battery ')})`;
-  }
-  return item.metric_id;
+function Icon({ name, size = 18 }: { name: Glyph; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 
-function Evidence({ observations }: { observations: Observation[] }) {
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const percent = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'percent' });
+const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+const unknown = 'Unavailable';
+const volumeId = 'volume.available_ratio';
+
+function rate(value: number | null | undefined) {
+  return value == null ? unknown : percent.format(value / 100);
+}
+
+function bytes(value: number | null | undefined) {
+  if (value == null) return unknown;
+  const divisor = 1024 ** 3;
+  return value >= 1024 ** 4 ? `${number.format(value / 1024 ** 4)} TiB` : `${number.format(value / divisor)} GiB`;
+}
+
+function memoryLabel(sample?: Observation) {
+  return sample?.unit === 'percent' ? 'Memory pressure' : 'Available memory';
+}
+
+function memoryValue(sample?: Observation) {
+  return sample?.unit === 'percent' ? rate(sample.value) : bytes(sample?.value);
+}
+
+function count(value?: number | null, suffix = '') {
+  return value == null ? unknown : `${number.format(value)}${suffix}`;
+}
+
+function capacity(value: number | null, unit: string | null) {
+  if (value == null || !unit) return unknown;
+  switch (unit) {
+    case 'milliwatt_hours': return count(value / 1000, ' Wh');
+    case 'microwatt_hours': return count(value / 1000000, ' Wh');
+    case 'microamp_hours': return count(value / 1000, ' mAh');
+    default: return count(value, ` ${unit.replaceAll('_', ' ')}`);
+  }
+}
+
+function friendly(value: string) {
+  return value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function displayHealth(drive?: DriveDetail) {
+  return drive?.health ? friendly(drive.health) : unknown;
+}
+
+function mediaName(drive?: DriveDetail) {
+  const kind = drive?.kind;
+  return kind === 'ssd' ? 'SSD' : kind === 'hdd' ? 'Hard drive' : 'Media type unavailable';
+}
+
+function getVolume(snapshot?: DashboardSnapshot) {
+  return snapshot?.check.data.observations.find((item) => item.metric_id === volumeId);
+}
+
+function MetricCard({ heading, value, detail, glyph, onClick, meter }: {
+  heading: string;
+  value: string;
+  detail: string;
+  glyph: Glyph;
+  onClick: () => void;
+  meter?: number | null;
+}) {
   return (
-    <section className="panel" aria-labelledby="evidence-title">
-      <h2 id="evidence-title">Measurements</h2>
-      <ul className="readings">
-        {observations.map((item) => (
-          <li className="reading" key={item.id}>
-            <div>
-              <h3>{readingName(item)}</h3>
-              <small>{item.source}</small>
-            </div>
-            <div className="reading-value">
-              {item.quality === 'VALID' && item.value !== undefined
-                ? <strong>{percentage.format(item.value)}</strong>
-                : <strong>{coverage[item.quality]}</strong>}
-              {item.reason && <small>{item.reason.replaceAll('_', ' ')}</small>}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <button className="metric-card" onClick={onClick}>
+      <span className="metric-heading"><Icon name={glyph} />{heading}<span className="metric-arrow"><Icon name="Arrow" size={14} /></span></span>
+      <strong className={value === unknown ? 'unavailable' : undefined}>{value}</strong>
+      {meter != null && <progress className="meter" aria-label={heading} max={100} value={Math.min(100, Math.max(0, meter))} />}
+      <span className="quiet">{detail}</span>
+    </button>
   );
 }
 
-function Results({ check }: { check: MachineCheck }) {
+function Details({ rows }: { rows: [string, string][] }) {
+  return <dl className="details">{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className={value === unknown ? 'quiet' : ''}>{value}</dd></div>)}</dl>;
+}
+
+function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return <section className="panel"><header className="panel-header"><h2>{title}</h2>{description && <p>{description}</p>}</header>{children}</section>;
+}
+
+function DeviceSelector({ options, selected, onSelect }: { options: { id: string; name: string }[]; selected: string; onSelect: (id: string) => void }) {
+  if (options.length <= 1) return null;
+  return (
+    <label className="device-picker">
+      <span>Device</span>
+      <select value={selected} onChange={(event) => onSelect(event.target.value)}>
+        {options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Coverage({ source, coverage }: { source: string; coverage: string }) {
+  return <p className="coverage"><span className="dot" />{friendly(coverage)} coverage <span aria-hidden="true">·</span> <code>{source}</code></p>;
+}
+
+function Overview({ snapshot, go }: { snapshot?: DashboardSnapshot; go: (section: Section, driveId?: string) => void }) {
+  const volume = getVolume(snapshot);
+  const battery = snapshot?.battery.batteries[0];
+  const drive = snapshot?.storage.drives.find((item) => item.kind === 'ssd') ?? snapshot?.storage.drives[0];
+  const memory = snapshot?.memory;
+  const findings = snapshot?.check.data.findings;
+  const hasCoverageGap = snapshot && (snapshot.check.status !== 'ok' || snapshot.storage.coverage !== 'complete' || !['complete', 'absent'].includes(snapshot.battery.coverage) || memory?.quality !== 'VALID');
+  const batteryLabel = (snapshot?.battery.batteries.length ?? 0) > 1 ? 'Battery 1' : 'Battery';
+
   return (
     <>
-      <div className="sample">
-        <p className={`sample-status ${check.status}`}>{checkCoverage[check.status]}</p>
-        <time dateTime={check.sampled_at_utc}>{sampleTime.format(new Date(check.sampled_at_utc))}</time>
+      <div className="metric-grid">
+        <MetricCard heading="System volume" value={bytes(volume?.numerator)} detail={volume?.denominator != null ? `${bytes(volume.denominator)} total` : 'Free space'} glyph="Storage" meter={volume?.value == null ? null : volume.value * 100} onClick={() => go('Storage')} />
+        <MetricCard heading="Drive health" value={displayHealth(drive)} detail={drive?.name ?? 'Physical drive telemetry'} glyph="Storage" onClick={() => go('Storage', drive?.id)} />
+        <MetricCard heading="SSD power cycles" value={drive?.kind === 'ssd' ? count(drive.power_cycles) : unknown} detail={drive?.kind === 'ssd' ? drive.name : 'Controller power-on count'} glyph="Storage" onClick={() => go('Storage', drive?.id)} />
+        <MetricCard heading="Battery health" value={rate(battery?.health_percent)} detail={battery ? `${batteryLabel} full vs. design capacity` : 'Full vs. design capacity'} glyph="Battery" meter={battery?.health_percent} onClick={() => go('Battery')} />
+        <MetricCard heading="Battery charge" value={rate(battery?.charge_percent)} detail={battery?.state ? friendly(battery.state) : snapshot?.battery.coverage === 'absent' ? 'No battery detected' : 'Current charge level'} glyph="Battery" meter={battery?.charge_percent} onClick={() => go('Battery')} />
+        <MetricCard heading={memoryLabel(memory)} value={memoryValue(memory)} detail={memory?.unit === 'percent' ? 'Some tasks stalled, 10 s average' : 'Live native reading'} glyph="Performance" onClick={() => go('Performance')} />
       </div>
-      {check.failure && <p className="notice error" role="alert">{check.failure.message}</p>}
-      <section className="panel" aria-labelledby="findings-title">
-        <h2 id="findings-title">Findings</h2>
-        {check.data.findings.length > 0 ? (
-          <ul className="findings">
-            {check.data.findings.map((finding) => (
-              <li key={`${finding.rule_id}:${finding.entity_id}`}>
-                <h3>{finding.summary}</h3>
-                <p>{finding.next_step}</p>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="quiet">
-            {check.status === 'error'
-              ? 'There was no usable evidence for an assessment.'
-              : 'No issues were flagged in the available measurements.'}
-          </p>
+      <Panel title="Findings">
+        {findings?.length ? <ul className="findings">{findings.map((item) => (
+          <li key={`${item.rule_id}:${item.entity_id}`}>
+            <span className="finding-icon"><Icon name="Warning" /></span>
+            <div><strong>{item.summary}</strong><p>{item.next_step}</p></div>
+            <button className="icon-button" title="View measurements" aria-label="View measurements" onClick={() => go(item.entity_id === 'system-volume' ? 'Storage' : 'Battery')}><Icon name="Arrow" size={16} /></button>
+          </li>
+        ))}</ul> : (
+          <div className="empty-note"><Icon name="Check" /><p>{snapshot ? snapshot.check.status === 'error' ? 'No usable Machine Check readings.' : 'No conditions were flagged in the available measurements.' : 'Findings will appear after the first scan.'}</p></div>
         )}
-      </section>
-      <Evidence observations={check.data.observations} />
+      </Panel>
+      {hasCoverageGap && <p className="page-note"><Icon name="Warning" size={16} /> Some devices did not report every measurement. The individual sections show what was available.</p>}
     </>
   );
+}
+
+function Storage({ snapshot, selected, setSelected }: { snapshot?: DashboardSnapshot; selected: string; setSelected: (id: string) => void }) {
+  const [error, setError] = useState('');
+  const [opening, setOpening] = useState(false);
+  const drives = snapshot?.storage.drives ?? [];
+  const drive = drives.find((item) => item.id === selected) ?? drives[0];
+  const volume = getVolume(snapshot);
+  const maintenance = snapshot?.maintenance;
+  const windows = maintenance?.platform === 'windows';
+
+  async function openUtility() {
+    setOpening(true);
+    setError('');
+    try { await invoke('open_storage_utility'); }
+    catch (failure) { setError(actionError(failure, 'The system drive utility could not open.')); }
+    finally { setOpening(false); }
+  }
+
+  return (
+    <>
+      <Panel title="System volume">
+        <div className="volume-summary">
+          <div><strong>{bytes(volume?.numerator)}</strong><span className="quiet"> free</span></div>
+          {volume?.value != null && <progress className="meter" aria-label="System volume free space" max={1} value={volume.value} />}
+          {volume?.denominator != null && <p className="quiet">{bytes(volume.denominator)} total</p>}
+          {volume?.reason && <p className="quiet">{friendly(volume.reason)}</p>}
+        </div>
+      </Panel>
+      <Panel title="Physical drives" description="Health and counters reported by each drive or the operating system.">
+        {!!drive ? <>
+          <DeviceSelector options={drives} selected={drive.id} onSelect={setSelected} />
+          <div className="device-title"><Icon name="Storage" /><div><h3>{drive.name}</h3><p className="quiet">{mediaName(drive)}</p></div></div>
+          <Details rows={[
+            ['Reported health', displayHealth(drive)],
+            ['Capacity', bytes(drive.capacity_bytes)],
+            ['Wear used', rate(drive.wear_percent)],
+            ['Temperature', count(drive.temperature_c, ' °C')],
+            ['Power-on hours', count(drive.power_on_hours, ' h')],
+            ['Power cycles', count(drive.power_cycles)],
+            ['TRIM / discard', drive.trim_supported == null ? unknown : drive.trim_supported ? 'Supported' : 'Unsupported'],
+          ]} />
+        </> : <p className="empty-note">{snapshot ? 'No physical drive readings were available.' : 'Waiting for drive inventory.'}</p>}
+        {snapshot && <Coverage source={snapshot.storage.source} coverage={snapshot.storage.coverage} />}
+      </Panel>
+      <Panel title="Drive maintenance" description={windows ? 'Windows Optimize Drives handles SSD TRIM and hard-drive defragmentation.' : 'Linux uses filesystem discard for SSD maintenance.'}>
+        {maintenance?.platform === 'linux' && <Details rows={[[ 'Periodic TRIM', maintenance.trim_schedule ? friendly(maintenance.trim_schedule) : unknown ]]} />}
+        <div className="panel-actions">
+          {maintenance?.utility_available
+            ? <button className="button" disabled={opening} onClick={() => void openUtility()}><Icon name="Storage" />{windows ? 'Open Optimize Drives' : 'Open Disks'}</button>
+            : <p className="quiet">{snapshot ? 'No supported desktop drive utility was detected.' : 'Checking for a native drive utility.'}</p>}
+          {maintenance?.utility_available && <p className="quiet">Choose the drive and any maintenance in the system tool.</p>}
+          {error && <p role="alert">{error}</p>}
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function Battery({ snapshot }: { snapshot?: DashboardSnapshot }) {
+  const [selected, setSelected] = useState('');
+  const batteries = snapshot?.battery.batteries ?? [];
+  const battery = batteries.find((item) => item.id === selected) ?? batteries[0];
+  const power = snapshot?.battery.power_source;
+  return (
+    <Panel title="Battery readings">
+      {battery ? <>
+        <DeviceSelector options={batteries.map((item, index) => ({ id: item.id, name: `Battery ${index + 1}` }))} selected={battery.id} onSelect={setSelected} />
+        <BatteryGauges battery={battery} />
+        <Details rows={[
+          ['Power source', power === 'ac' ? 'Plugged in' : power === 'battery' ? 'Battery' : unknown],
+          ['Status', battery.state ? friendly(battery.state) : unknown],
+          ['Charge cycles', count(battery.cycle_count)],
+          ['Full-charge capacity', capacity(battery.full_charge, battery.capacity_unit)],
+          ['Design capacity', capacity(battery.design_capacity, battery.capacity_unit)],
+        ]} />
+      </> : <p className="empty-note">{snapshot?.battery.coverage === 'absent' ? 'No battery detected on this machine.' : snapshot ? 'No battery readings were available.' : 'Waiting for battery measurements.'}</p>}
+      {snapshot && <Coverage source={snapshot.battery.source} coverage={snapshot.battery.coverage} />}
+    </Panel>
+  );
+}
+
+function BatteryGauges({ battery }: { battery: BatteryDetail }) {
+  return <div className="battery-gauges">{([['Current charge', battery.charge_percent], ['Capacity health', battery.health_percent]] as const).map(([label, value]) => (
+    <div className="gauge" key={label}><span>{label}</span><strong>{rate(value)}</strong>{value != null && <progress className="meter" aria-label={label} max={100} value={Math.max(0, Math.min(100, value))} />}</div>
+  ))}</div>;
+}
+
+function MemoryChart({ samples }: { samples: Observation[] }) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const readings = samples.flatMap((sample) => sample.value == null ? [] : [{ sample, value: sample.value }]);
+  if (readings.length === 0) return <p className="chart-empty">Start live sampling to see memory readings here.</p>;
+  const values = readings.map(({ value }) => value);
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const points = readings.map(({ value }, index) => ({
+    x: 9 + (index / Math.max(1, readings.length - 1)) * 582,
+    y: maximum === minimum ? 56 : 10 + (1 - (value - minimum) / (maximum - minimum)) * 92,
+  }));
+  const highlighted = selected == null ? readings.length - 1 : Math.min(selected, readings.length - 1);
+  const sample = readings[highlighted].sample;
+  return (
+    <div className="chart">
+      <svg viewBox="0 0 600 112" role="img" aria-label={`${readings.length} memory samples, from ${memoryValue(readings[0].sample)} to ${memoryValue(readings[readings.length - 1].sample)}`}>
+        <path className="chart-grid" d="M0 10h600M0 56h600M0 102h600" />
+        <polyline className="chart-line" points={points.map(({ x, y }) => `${x},${y}`).join(' ')} />
+        <circle className="chart-point" cx={points[highlighted].x} cy={points[highlighted].y} r="4" />
+      </svg>
+      <label className="chart-scrub">Inspect sample<input type="range" min={0} max={readings.length - 1} value={highlighted} onChange={(event) => setSelected(Number(event.target.value))} /></label>
+      <output className="chart-reading">{memoryValue(sample)} <span>· {time.format(new Date(sample.sampled_at_utc))}</span></output>
+    </div>
+  );
+}
+
+function Performance({ initial }: { initial?: Observation }) {
+  const [running, setRunning] = useState(false);
+  const [samples, setSamples] = useState<Observation[]>([]);
+  const [error, setError] = useState('');
+  const current = samples[samples.length - 1] ?? initial;
+
+  useEffect(() => {
+    if (!running) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const reading = await invoke<Observation>('read_memory');
+        if (cancelled) return;
+        setSamples((previous) => [...previous.slice(-29), reading]);
+        setError(reading.quality === 'VALID' ? '' : friendly(reading.reason ?? unknown));
+      } catch (failure) {
+        if (cancelled) return;
+        setError(actionError(failure, 'The memory reading is unavailable.'));
+      }
+      timer = setTimeout(() => void poll(), 1000);
+    }
+    void poll();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [running]);
+
+  return (
+    <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
+      <div className="performance-toolbar">
+        <strong>{memoryValue(current)}</strong>
+        <button className="button" onClick={() => setRunning(!running)}><Icon name="Performance" />{running ? 'Stop live sampling' : 'Start live sampling'}</button>
+      </div>
+      {!!error && <p className="panel-message" role="status">{error}</p>}
+      <MemoryChart samples={samples} />
+      {current && <p className="coverage"><span className="dot" /><code>{current.source}</code></p>}
+    </Panel>
+  );
+}
+
+const sectionCopy: Record<Section, string> = {
+  Overview: 'Storage, battery, and memory readings from this machine.',
+  Storage: 'Volume capacity, drive health, and your system’s maintenance tools.',
+  Battery: 'Current charge, capacity health, and cycle counts when available.',
+  Performance: 'Watch the system’s memory readings change in real time.',
+};
+
+function actionError(error: unknown, fallback: string) {
+  return typeof error === 'string' ? error : fallback;
 }
 
 function App() {
-  const [check, setCheck] = useState<MachineCheck>();
-  const [pending, setPending] = useState<'checking' | 'saving'>();
-  const [status, setStatus] = useState('');
-  const [announcement, setAnnouncement] = useState('');
+  const [section, setSection] = useState<Section>('Overview');
+  const [driveId, setDriveId] = useState('');
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot>();
+  const [refreshing, setRefreshing] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  async function runCheck() {
-    if (pending) return;
-    setPending('checking');
-    setStatus('Reading storage and battery data…');
-    setAnnouncement('');
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    setMessage('');
     setError('');
-    try {
-      const result = await invoke<MachineCheck>('run_machine_check');
-      setCheck(result);
-      setAnnouncement(checkCoverage[result.status]);
-      setStatus('');
-    } catch (cause) {
-      setStatus('');
-      setError(typeof cause === 'string' ? cause : 'Machine Check could not finish.');
-    } finally {
-      setPending(undefined);
-    }
+    try { setSnapshot(await invoke<DashboardSnapshot>('refresh_dashboard')); }
+    catch (failure) { setError(actionError(failure, 'The dashboard could not refresh.')); }
+    finally { setRefreshing(false); }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  function go(destination: Section, drive?: string) {
+    if (drive) setDriveId(drive);
+    setSection(destination);
   }
 
-  async function saveReport(current: MachineCheck) {
-    if (pending) return;
-    setPending('saving');
-    setStatus('');
-    setAnnouncement('');
+  async function save() {
+    if (!snapshot) return;
+    setSaving(true);
+    setMessage('');
     setError('');
     try {
-      const saved = await invoke<boolean>('save_machine_check', { sampledAtUtc: current.sampled_at_utc });
-      if (saved) setStatus('HTML report saved.');
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : 'The report could not be saved.');
-    } finally {
-      setPending(undefined);
-    }
+      const saved = await invoke<boolean>('save_dashboard', { sampledAtUtc: snapshot.check.sampled_at_utc });
+      if (saved) setMessage('HTML report saved.');
+    } catch (failure) { setError(actionError(failure, 'The report could not be saved.')); }
+    finally { setSaving(false); }
   }
 
   return (
-    <>
-      <header className="topbar">
-        <img src={icon} width="30" height="30" alt="" />
-        <span>Unfalter</span>
-      </header>
+    <div className="application">
+      <aside className="sidebar">
+        <div className="brand"><img src={icon} width="34" height="34" alt="" /><span>Unfalter</span></div>
+        <nav aria-label="Diagnostics">
+          {sections.map((item) => <button key={item} aria-current={section === item ? 'page' : undefined} onClick={() => setSection(item)}><Icon name={item} />{item}</button>)}
+        </nav>
+        <div className="sidebar-footer"><span className="dot" /> Local diagnostics</div>
+      </aside>
       <main>
-        <header className="intro">
-          <h1>Machine Check</h1>
-          <p>See how much space is free on your system drive and how much charge your battery can still hold.</p>
-          <div className="actions">
-            <button className="primary" aria-disabled={pending !== undefined} onClick={() => void runCheck()}>
-              {pending === 'checking' ? 'Checking…' : check ? 'Run again' : 'Run Machine Check'}
-            </button>
-            {check && (
-              <button aria-disabled={pending !== undefined} onClick={() => void saveReport(check)}>
-                {pending === 'saving' ? 'Saving…' : 'Save HTML report'}
-              </button>
-            )}
+        <header className="page-header">
+          <div><h1>{section}</h1><p>{sectionCopy[section]}</p></div>
+          <div className="toolbar">
+            <button className="button" disabled={refreshing || saving} onClick={() => void refresh()}><Icon name="Refresh" size={16} />{refreshing ? 'Scanning…' : 'Refresh'}</button>
+            <button className="button primary" disabled={!snapshot || refreshing || saving} onClick={() => void save()}><Icon name="Export" size={16} />{saving ? 'Saving…' : 'Export HTML'}</button>
           </div>
         </header>
-        <div className="feedback" role="status">{status}</div>
-        <div className="sr-only" role="status">{announcement}</div>
-        {error && <p className="notice error" role="alert">{error}</p>}
-        {check && <Results check={check} />}
+        <div className="scan-bar" role="status">
+          <span className="dot" />{refreshing ? 'Reading this machine…' : snapshot ? <>Last scan <time dateTime={snapshot.check.sampled_at_utc}>{time.format(new Date(snapshot.check.sampled_at_utc))}</time></> : 'No snapshot yet'}
+          {message && <span className="saved"><Icon name="Check" size={15} />{message}</span>}
+        </div>
+        {error && <p className="alert" role="alert"><Icon name="Warning" />{error}</p>}
+        <div key={section} className="view">
+          {section === 'Overview' && <Overview snapshot={snapshot} go={go} />}
+          {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} />}
+          {section === 'Battery' && <Battery snapshot={snapshot} />}
+          {section === 'Performance' && <Performance initial={snapshot?.memory} />}
+        </div>
       </main>
-    </>
+    </div>
   );
 }
 

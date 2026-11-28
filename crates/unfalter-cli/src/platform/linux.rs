@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use unfalter_core::baseline::{PowerState, TemperatureReading};
 use unfalter_core::{BatteryReading, BatteryUnit, Probe, ProbeError, Quality, VolumeReading};
 
+use crate::dashboard::BatteryDetail;
+
 pub(super) const VOLUME_SOURCE: &str = "linux.statvfs";
 pub(super) const BATTERY_SOURCE: &str = "linux.power_supply";
 pub(super) const OS_FAMILY: &str = "linux";
@@ -36,7 +38,15 @@ pub(super) fn volume() -> Probe<VolumeReading> {
 }
 
 pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
-    match enumerate_batteries(Path::new(POWER_SUPPLY)) {
+    report_batteries(read_battery)
+}
+
+pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
+    report_batteries(read_battery_detail)
+}
+
+fn report_batteries<T>(read: impl Fn(&Path) -> io::Result<Option<T>>) -> Vec<Probe<T>> {
+    match enumerate_batteries(Path::new(POWER_SUPPLY), read) {
         Ok(readings) if readings.is_empty() => {
             vec![Err(ProbeError::new(Quality::Absent, "no battery detected"))]
         }
@@ -45,7 +55,10 @@ pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
     }
 }
 
-fn enumerate_batteries(root: &Path) -> Probe<Vec<Probe<BatteryReading>>> {
+fn enumerate_batteries<T>(
+    root: &Path,
+    read: impl Fn(&Path) -> io::Result<Option<T>>,
+) -> Probe<Vec<Probe<T>>> {
     let enumeration_error = |error| probe_error(error, "could not enumerate power supplies");
     let mut entries = fs::read_dir(root)
         .map_err(enumeration_error)?
@@ -62,7 +75,7 @@ fn enumerate_batteries(root: &Path) -> Probe<Vec<Probe<BatteryReading>>> {
 
     Ok(entries
         .iter()
-        .filter_map(|entry| match read_battery(&entry.path()) {
+        .filter_map(|entry| match read(&entry.path()) {
             Ok(None) => None,
             Ok(Some(reading)) => Some(Ok(reading)),
             Err(error) => Some(Err(probe_error(error, "could not read battery capacity"))),
@@ -71,16 +84,25 @@ fn enumerate_batteries(root: &Path) -> Probe<Vec<Probe<BatteryReading>>> {
 }
 
 fn read_battery(device: &Path) -> io::Result<Option<BatteryReading>> {
-    let kind = read_attribute(device, "type")?.ok_or(ErrorKind::NotFound)?;
-    if kind.trim() != "Battery" {
+    if !is_present_battery(device)? {
         return Ok(None);
     }
-    match read_attribute(device, "present")?.as_deref().map(str::trim) {
-        Some("0") => return Ok(None),
-        Some("1") | None => {}
-        Some(_) => return Err(ErrorKind::InvalidData.into()),
-    }
+    read_battery_capacity(device).map(Some)
+}
 
+fn is_present_battery(device: &Path) -> io::Result<bool> {
+    let kind = read_attribute(device, "type")?.ok_or(ErrorKind::NotFound)?;
+    if kind.trim() != "Battery" {
+        return Ok(false);
+    }
+    match read_attribute(device, "present")?.as_deref().map(str::trim) {
+        Some("0") => Ok(false),
+        Some("1") | None => Ok(true),
+        Some(_) => Err(ErrorKind::InvalidData.into()),
+    }
+}
+
+fn read_battery_capacity(device: &Path) -> io::Result<BatteryReading> {
     for (full_name, design_name, unit) in [
         (
             "energy_full",
@@ -96,14 +118,51 @@ fn read_battery(device: &Path) -> io::Result<Option<BatteryReading>> {
         let full = read_attribute(device, full_name)?.map(|value| parse_capacity(&value));
         let design = read_attribute(device, design_name)?.map(|value| parse_capacity(&value));
         if let (Some(full_charge), Some(design)) = (full.transpose()?, design.transpose()?) {
-            return Ok(Some(BatteryReading {
+            return Ok(BatteryReading {
                 full_charge,
                 design,
                 unit,
-            }));
+            });
         }
     }
     Err(ErrorKind::NotFound.into())
+}
+
+fn read_battery_detail(device: &Path) -> io::Result<Option<BatteryDetail>> {
+    let optional_attribute = |name| read_attribute(device, name).ok().flatten();
+    if !is_present_battery(device)?
+        || optional_attribute("scope").is_some_and(|value| value.trim() == "Device")
+    {
+        return Ok(None);
+    }
+
+    let capacity = read_battery_capacity(device).ok();
+    let charge_percent = optional_attribute("capacity")
+        .and_then(|value| value.trim().parse().ok())
+        .or_else(|| {
+            let reading = capacity
+                .as_ref()
+                .filter(|reading| reading.full_charge != 0)?;
+            let now = match reading.unit {
+                BatteryUnit::MicrowattHours => "energy_now",
+                BatteryUnit::MicroampHours => "charge_now",
+                _ => return None,
+            };
+            let remaining = parse_capacity(&optional_attribute(now)?).ok()?;
+            Some((remaining as f64 / reading.full_charge as f64 * 100.0).min(100.0))
+        });
+    let cycles = optional_attribute("cycle_count").and_then(|value| parse_capacity(&value).ok());
+    let status = optional_attribute("status");
+    let state = status
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| *value != "Unknown");
+    Ok(Some(BatteryDetail::from_readings(
+        capacity,
+        charge_percent,
+        cycles,
+        state,
+    )))
 }
 
 fn parse_capacity(value: &str) -> io::Result<u64> {
@@ -438,5 +497,28 @@ mod tests {
                 ErrorKind::InvalidData
             );
         }
+    }
+
+    #[test]
+    fn dashboard_battery_uses_matching_energy_units_and_skips_peripherals() {
+        let directory = tempfile::tempdir().unwrap();
+        for (name, value) in [
+            ("type", "Battery\n"),
+            ("energy_now", "20\n"),
+            ("energy_full", "40\n"),
+            ("energy_full_design", "50\n"),
+            ("cycle_count", "0\n"),
+            ("status", "Discharging\n"),
+        ] {
+            fs::write(directory.path().join(name), value).unwrap();
+        }
+        let reading = read_battery_detail(directory.path()).unwrap().unwrap();
+        assert_eq!(reading.charge_percent, Some(50.0));
+        assert_eq!(reading.health_percent, Some(80.0));
+        assert_eq!(reading.cycle_count, Some(0));
+        assert_eq!(reading.state.as_deref(), Some("Discharging"));
+
+        fs::write(directory.path().join("scope"), "Device\n").unwrap();
+        assert!(read_battery_detail(directory.path()).unwrap().is_none());
     }
 }

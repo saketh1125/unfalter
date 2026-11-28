@@ -57,7 +57,10 @@ impl MachineCheck {
         ))
     }
 
-    fn from_observations(observations: Vec<Observation>, sampled_at_utc: String) -> Self {
+    pub(super) fn from_observations(
+        observations: Vec<Observation>,
+        sampled_at_utc: String,
+    ) -> Self {
         let (status, exit_code, failure) = match check_status(&observations) {
             Ok(status) => (status, 0, None),
             Err((code, failure)) => (CheckStatus::Error, code, Some(failure)),

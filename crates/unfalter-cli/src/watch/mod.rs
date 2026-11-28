@@ -92,25 +92,9 @@ fn sample_until_deadline(request_id: &str, duration: u16, json: bool) -> io::Res
         let sampled_at_utc = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .map_err(io::Error::other)?;
-        let (quality, value, reason) = match native::sample() {
-            Ok(value) => (Quality::Valid, Some(value), None),
-            Err(error) => (error.quality, None, Some(error.reason)),
-        };
-        let observation = Observation {
-            id: format!("memory-{sample_number}"),
-            metric_id: native::METRIC_ID.into(),
-            entity_id: "system".into(),
-            sampled_at_utc,
-            source: native::SOURCE.into(),
-            quality,
-            capability: quality.into(),
-            unit: native::UNIT.into(),
-            value,
-            numerator: None,
-            denominator: None,
-            input_unit: None,
-            reason: reason.map(Into::into),
-        };
+        let observation = memory_observation(format!("memory-{sample_number}"), sampled_at_utc);
+        let quality = observation.quality;
+        let value = observation.value;
         let Some(value) = value else {
             let (code, failure) = match quality {
                 Quality::Denied => (
@@ -161,5 +145,28 @@ fn sample_until_deadline(request_id: &str, duration: u16, json: bool) -> io::Res
         if next <= after_sample {
             next = after_sample + cadence;
         }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+pub(super) fn memory_observation(id: String, sampled_at_utc: String) -> Observation {
+    let (quality, value, reason) = match native::sample() {
+        Ok(value) => (Quality::Valid, Some(value), None),
+        Err(error) => (error.quality, None, Some(error.reason)),
+    };
+    Observation {
+        id,
+        metric_id: native::METRIC_ID.into(),
+        entity_id: "system".into(),
+        sampled_at_utc,
+        source: native::SOURCE.into(),
+        quality,
+        capability: quality.into(),
+        unit: native::UNIT.into(),
+        value,
+        numerator: None,
+        denominator: None,
+        input_unit: None,
+        reason: reason.map(Into::into),
     }
 }

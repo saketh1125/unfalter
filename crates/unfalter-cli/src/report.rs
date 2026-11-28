@@ -20,13 +20,20 @@ pub(super) fn save(
     sampled_at: &str,
     status: &str,
 ) -> io::Result<()> {
+    save_report(path, |output| html(output, data, sampled_at, status))
+}
+
+pub(super) fn save_report(
+    path: &Path,
+    render: impl FnOnce(&mut BufWriter<&mut std::fs::File>) -> io::Result<()>,
+) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty());
     let mut temporary = tempfile::NamedTempFile::new_in(parent.unwrap_or_else(|| Path::new(".")))?;
     {
         let mut output = BufWriter::new(temporary.as_file_mut());
-        html(&mut output, data, sampled_at, status)?;
+        render(&mut output)?;
         output.flush()?;
     }
     temporary.as_file().sync_all()?;
@@ -42,6 +49,17 @@ pub(super) fn html(
     sampled_at: &str,
     status: &str,
 ) -> io::Result<()> {
+    html_start(output, data, sampled_at, status, "Unfalter Machine Check")?;
+    writeln!(output, "</main></body></html>")
+}
+
+pub(super) fn html_start(
+    output: &mut impl Write,
+    data: &CheckData,
+    sampled_at: &str,
+    status: &str,
+    title: &'static str,
+) -> io::Result<()> {
     let sampled_at = escape_html(sampled_at);
     writeln!(output, "<!doctype html>")?;
     writeln!(output, "<html lang=\"en\"><head><meta charset=\"utf-8\">")?;
@@ -55,11 +73,11 @@ pub(super) fn html(
     )?;
     writeln!(
         output,
-        "<title>Unfalter Machine Check</title><style>{STYLE}</style></head><body><main>"
+        "<title>{title}</title><style>{STYLE}</style></head><body><main>"
     )?;
     writeln!(
         output,
-        "<h1>Unfalter Machine Check</h1><p><time datetime=\"{sampled_at}\">{sampled_at}</time> · {}</p>",
+        "<h1>{title}</h1><p><time datetime=\"{sampled_at}\">{sampled_at}</time> · {}</p>",
         escape_html(coverage_label(status))
     )?;
     writeln!(output, "<h2>Findings</h2>")?;
@@ -90,7 +108,7 @@ pub(super) fn html(
             "<article id=\"{id}\"><h3>{metric}</h3><p>{details}</p><p>{quality} · <code>{source}</code></p></article>"
         )?;
     }
-    writeln!(output, "</main></body></html>")
+    Ok(())
 }
 
 pub(super) fn text(
@@ -173,7 +191,7 @@ fn evidence_value(observation: &Observation) -> String {
     }
 }
 
-fn escape_html(value: &str) -> String {
+pub(super) fn escape_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

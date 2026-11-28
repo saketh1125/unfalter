@@ -9,6 +9,7 @@ use unfalter_core::Observation;
 
 mod benchmark;
 mod check;
+pub mod dashboard;
 #[cfg(test)]
 mod fixtures;
 mod history;

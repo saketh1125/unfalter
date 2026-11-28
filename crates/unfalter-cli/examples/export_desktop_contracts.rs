@@ -1,6 +1,10 @@
 use std::io::{self, Write};
 
 use ts_rs::{Config, TS};
+use unfalter_cli::dashboard::{
+    BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, StorageMaintenance,
+    StorageSnapshot,
+};
 use unfalter_cli::{CheckStatus, Failure, MachineCheck};
 use unfalter_core::{Capability, CheckData, Finding, Observation, Quality};
 
@@ -18,6 +22,12 @@ fn main() -> io::Result<()> {
         CheckStatus::decl(&config),
         Failure::decl(&config),
         MachineCheck::decl(&config),
+        DriveDetail::decl(&config),
+        StorageSnapshot::decl(&config),
+        BatteryDetail::decl(&config),
+        BatterySnapshot::decl(&config),
+        StorageMaintenance::decl(&config),
+        DashboardSnapshot::decl(&config),
     ] {
         writeln!(output, "export {declaration}")?;
     }

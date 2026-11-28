@@ -12,7 +12,6 @@ recovery-lab = [
     "windows-sys/Win32_Security_Authorization",
     "windows-sys/Win32_System_Com",
     "windows-sys/Win32_System_SystemServices",
-    "windows-sys/Win32_UI_Shell",
 ]
 
 [[bin]]
@@ -58,8 +57,11 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_IO",
+    "Win32_System_Ioctl",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }

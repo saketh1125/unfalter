@@ -9,6 +9,8 @@ use unfalter_core::baseline::{
 };
 use unfalter_core::{BatteryReading, Observation, Probe, ProbeError, Quality, VolumeReading};
 
+use crate::dashboard::BatteryDetail;
+
 pub(crate) mod state;
 
 #[cfg(target_os = "linux")]
@@ -37,6 +39,13 @@ mod native {
     }
 
     pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
+        vec![Err(ProbeError::new(
+            Quality::Unsupported,
+            "unsupported_platform",
+        ))]
+    }
+
+    pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
         vec![Err(ProbeError::new(
             Quality::Unsupported,
             "unsupported_platform",
@@ -104,6 +113,10 @@ pub(crate) fn external_cpu_busy(before: &CpuSample, after: &CpuSample) -> Option
 
 pub(crate) fn current_power_state() -> PowerState {
     native::power_and_profile().0
+}
+
+pub(crate) fn battery_details() -> (&'static str, Vec<Probe<BatteryDetail>>) {
+    (native::BATTERY_SOURCE, native::battery_details())
 }
 
 pub(crate) fn current_temperature() -> TemperatureReading {
