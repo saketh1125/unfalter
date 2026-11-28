@@ -2,7 +2,7 @@
 
 ## Local Data Locations
 
-Unfalter keeps no background daemon and makes no network requests. Local state is created only when you explicitly run `collect`, `calibrate`, `benchmark`, or `schedule enable`:
+Unfalter keeps no background daemon and makes no network requests. Local state is created only when you explicitly run `collect`, `calibrate`, `benchmark`, or `schedule enable` (`check`, `watch`, `status`, and `export` are read-only and create no local history):
 
 - **Windows:** `%LOCALAPPDATA%\Unfalter\` (`history.sqlite3`, `-wal`/`-shm`, `collect.lock`, and verified pre-migration backups `history.v*-backup.sqlite3`).
 - **Linux:** `$XDG_STATE_HOME/unfalter/` (falling back to `~/.local/state/unfalter/`) with `0700` directory permissions, plus user systemd unit files under `$XDG_CONFIG_HOME/systemd/user/` (or `~/.config/systemd/user/`).
@@ -17,7 +17,7 @@ Both platforms enforce local WAL-capable filesystems and reject network shares (
 
 ## Offline Installation
 
-1. From the same GitHub Release, download the Windows x86-64 ZIP or Linux x86-64 `tar.gz`. A Debian-format `amd64` package is also available for Ubuntu 24.04. Download `SHA256SUMS` and `SHA256SUMS.sigstore.json` into the same directory. CycloneDX SBOMs are available for both targets.
+1. From the same GitHub Release (e.g. `v0.2.0`), download the Windows x86-64 ZIP or Linux x86-64 `tar.gz`. A Debian-format `amd64` package is also available for Ubuntu 24.04. Download `SHA256SUMS` and `SHA256SUMS.sigstore.json` into the same directory. CycloneDX SBOMs are available for both targets. Release builds exclude developer-only `recovery-lab` commands.
 2. From that directory, verify the signed checksum manifest with GitHub CLI before trusting any checksums.
 
    ```sh
