@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 pub mod baseline;
+pub mod recovery;
 
 pub type Probe<T> = Result<T, ProbeError>;
 

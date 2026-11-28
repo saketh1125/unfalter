@@ -26,8 +26,9 @@ jobs:
           persist-credentials: false
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
+      - run: cargo clippy --locked --workspace --all-features --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --locked --workspace --target ${{ matrix.target }}
+      - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }}
       - run: cargo build --locked --release --workspace --target ${{ matrix.target }}
       - run: python packaging/package.py --target ${{ matrix.target }} --binary target/${{ matrix.target }}/release/unfalter.exe --out-dir target/pkg-verify --verify
         if: runner.os == 'Windows'

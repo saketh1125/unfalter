@@ -174,7 +174,7 @@ pub(super) fn power_for_session() -> Result<Option<PowerSource>, ScheduleError> 
     }))
 }
 
-fn with_task_folder<T>(
+pub(crate) fn with_task_folder<T>(
     operation: impl FnOnce(&ITaskFolder, &BSTR, &str) -> Result<T, ScheduleError>,
 ) -> Result<T, ScheduleError> {
     let sid = current_sid().map_err(schedule_error)?;
@@ -209,7 +209,10 @@ fn with_task_folder<T>(
     }
 }
 
-fn find_task(folder: &ITaskFolder, name: &BSTR) -> Result<Option<IRegisteredTask>, ScheduleError> {
+pub(crate) fn find_task(
+    folder: &ITaskFolder,
+    name: &BSTR,
+) -> Result<Option<IRegisteredTask>, ScheduleError> {
     // SAFETY: The COM folder lives on the initialized thread.
     match unsafe { folder.GetTask(name) } {
         Ok(task) => Ok(Some(task)),
@@ -263,7 +266,7 @@ fn owned_action(task: &IRegisteredTask, sid: &str) -> Result<IExecAction, Schedu
     }
 }
 
-fn principal_matches(user: &BSTR, expected_sid: &str) -> bool {
+pub(crate) fn principal_matches(user: &BSTR, expected_sid: &str) -> bool {
     if user == expected_sid {
         return true;
     }
@@ -295,7 +298,7 @@ fn principal_matches(user: &BSTR, expected_sid: &str) -> bool {
     }
 }
 
-fn current_sid() -> windows::core::Result<String> {
+pub(crate) fn current_sid() -> windows::core::Result<String> {
     let mut token = HANDLE::default();
     // Allocate aligned space for both the TOKEN_USER header and the trailing SID.
     let buffer_size = size_of::<TOKEN_USER>() + SECURITY_MAX_SID_SIZE as usize;

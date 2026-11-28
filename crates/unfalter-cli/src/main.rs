@@ -12,6 +12,8 @@ mod benchmark;
 mod fixtures;
 mod history;
 mod platform;
+#[cfg(feature = "recovery-lab")]
+mod recovery;
 mod report;
 mod scheduler;
 mod store;
@@ -25,6 +27,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[cfg(feature = "recovery-lab")]
+    #[command(flatten)]
+    Recovery(recovery::Command),
     /// Read current volume and battery evidence. Writes the result to stdout.
     Check {
         #[arg(long, conflicts_with = "html")]
@@ -172,6 +177,8 @@ fn run() -> io::Result<u8> {
     };
 
     match cli.command {
+        #[cfg(feature = "recovery-lab")]
+        Command::Recovery(command) => recovery::run(command, &request_id),
         Command::Check { json, html } => check(&request_id, now, json, html),
         Command::Collect {
             tier,

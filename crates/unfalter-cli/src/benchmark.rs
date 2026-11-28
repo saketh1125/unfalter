@@ -35,6 +35,8 @@ struct StatusOutput {
     latest_collection_utc: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scheduler_telemetry: Option<SchedulerTelemetry>,
+    #[cfg(all(windows, feature = "recovery-lab"))]
+    recovery_journal: &'static str,
     workload: WorkloadSpec,
     current_context: unfalter_core::baseline::SessionContext,
     baseline: BaselineAssessment,
@@ -144,6 +146,8 @@ pub(super) fn status(request_id: &str, json: bool) -> io::Result<u8> {
         latest_collection_run_id: history.as_ref().map(|(id, _)| *id),
         latest_collection_utc: history.map(|(_, ts)| ts),
         scheduler_telemetry,
+        #[cfg(all(windows, feature = "recovery-lab"))]
+        recovery_journal: crate::recovery::journal_status(),
         workload,
         current_context,
         baseline,
@@ -177,6 +181,8 @@ pub(super) fn status(request_id: &str, json: bool) -> io::Result<u8> {
             output.current_context.key.profile
         )?;
         write_baseline_summary(&mut out, &output.baseline)?;
+        #[cfg(all(windows, feature = "recovery-lab"))]
+        writeln!(out, "Recovery lab journal: {}", output.recovery_journal)?;
         if let Some(telemetry) = &output.scheduler_telemetry {
             writeln!(
                 out,

@@ -12,7 +12,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as native;
 #[cfg(windows)]
-mod windows;
+pub(crate) mod windows;
 #[cfg(windows)]
 use windows as native;
 
