@@ -100,4 +100,4 @@ jobs:
             --source-ref "$GITHUB_REF"
           gh release create "$GITHUB_REF_NAME" publish/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --prerelease --latest=false --title "Unfalter ${GITHUB_REF_NAME#v}" \
-            --notes-file docs/releases/v0.1.0-preview.1.md
+            --notes-file docs/preview-release.md

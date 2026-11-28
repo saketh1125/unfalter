@@ -1,4 +1,4 @@
-# Unfalter v0.1.0-preview.1
+# Unfalter 0.1.0 read-only preview
 
 Unfalter is a local-first diagnostics utility for Windows and Linux. This read-only preview inspects system conditions under a standard user account. You can save local history, export a snapshot, or enable scheduled collection explicitly. Unfalter runs without a background daemon or automatic updates.
 

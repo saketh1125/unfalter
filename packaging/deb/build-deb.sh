@@ -18,7 +18,8 @@ mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/usr/share/doc/unfalter"
 
 install -m 0755 "$BINARY" "$STAGE/usr/bin/unfalter"
 install -m 0644 "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/SECURITY.md" "$STAGE/usr/share/doc/unfalter/"
-install -m 0644 "$ROOT/docs/"* "$STAGE/usr/share/doc/unfalter/"
+install -m 0644 "$ROOT/docs/"{compatibility-matrix.md,json-reference.md,install-and-uninstall.md,sample-report.html} \
+  "$STAGE/usr/share/doc/unfalter/"
 
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: unfalter
