@@ -3,7 +3,10 @@ use std::io::{self, Write};
 use ts_rs::{Config, TS};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
-use unfalter_cli::dashboard::slowdown::{SlowdownCapture, SlowdownProcess, SlowdownSample};
+use unfalter_cli::dashboard::slowdown::{
+    SlowdownCapture, SlowdownMetric, SlowdownMetricId, SlowdownPower, SlowdownProcess,
+    SlowdownProcessPeak, SlowdownSample, SlowdownSummary,
+};
 use unfalter_cli::dashboard::startup::{
     StartupCoverage, StartupCoverageStatus, StartupEntry, StartupEvidence, StartupRecoveryState,
     StartupRecoveryStatus, StartupSnapshot, StartupSource, StartupState,
@@ -51,6 +54,11 @@ fn main() -> io::Result<()> {
         StartupRecoveryStatus::decl(&config),
         SlowdownProcess::decl(&config),
         SlowdownSample::decl(&config),
+        SlowdownPower::decl(&config),
+        SlowdownMetricId::decl(&config),
+        SlowdownMetric::decl(&config),
+        SlowdownProcessPeak::decl(&config),
+        SlowdownSummary::decl(&config),
         SlowdownCapture::decl(&config),
     ] {
         writeln!(output, "export {declaration}")?;

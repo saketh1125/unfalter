@@ -2,6 +2,13 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
+#[cfg(any(windows, test))]
+use unfalter_core::baseline::PowerState;
+
+mod summary;
+pub use summary::{
+    SlowdownMetric, SlowdownMetricId, SlowdownProcessPeak, SlowdownSummary, summarize,
+};
 
 #[cfg(windows)]
 mod windows;
@@ -10,9 +17,43 @@ mod windows;
 #[derive(Serialize)]
 #[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 pub struct SlowdownCapture {
+    pub recorded_at_utc: String,
     pub elapsed_ms: u32,
     pub sample_count: u32,
+    pub power_source: SlowdownPower,
+    pub summary: SlowdownSummary,
     pub samples: Vec<SlowdownSample>,
+}
+
+/// The power sources observed over one recording.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum SlowdownPower {
+    Ac,
+    Battery,
+    Changed,
+    Unknown,
+}
+
+#[cfg(any(windows, test))]
+fn capture_power(states: impl IntoIterator<Item = PowerState>) -> SlowdownPower {
+    use PowerState::{Ac, Battery, Unknown};
+
+    let (mut ac, mut battery, mut missing) = (false, false, false);
+    for state in states {
+        match state {
+            Ac => ac = true,
+            Battery => battery = true,
+            Unknown => missing = true,
+        }
+    }
+    match (ac, battery, missing) {
+        (true, true, _) => SlowdownPower::Changed,
+        (true, false, false) => SlowdownPower::Ac,
+        (false, true, false) => SlowdownPower::Battery,
+        _ => SlowdownPower::Unknown,
+    }
 }
 
 /// Readings from one interval, with unavailable values represented independently.
@@ -49,5 +90,23 @@ pub fn record_slowdown(cancel: &AtomicBool) -> io::Result<SlowdownCapture> {
     {
         let _ = cancel;
         Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_power_requires_complete_stable_observations() {
+        use PowerState::{Ac, Battery, Unknown};
+
+        assert_eq!(capture_power([Ac, Ac]), SlowdownPower::Ac);
+        assert_eq!(capture_power([Battery, Battery]), SlowdownPower::Battery);
+        assert_eq!(capture_power([Ac, Unknown]), SlowdownPower::Unknown);
+        assert_eq!(
+            capture_power([Ac, Unknown, Battery]),
+            SlowdownPower::Changed
+        );
     }
 }

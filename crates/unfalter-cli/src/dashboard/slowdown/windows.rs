@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE};
 use windows_sys::Win32::System::Performance::{
     PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE, PDH_FMT_DOUBLE,
@@ -22,7 +23,8 @@ use windows_sys::Win32::System::Threading::{
     GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 
-use super::{SlowdownCapture, SlowdownProcess, SlowdownSample};
+use super::{SlowdownCapture, SlowdownProcess, SlowdownSample, capture_power, summarize};
+use crate::platform::current_power_state;
 
 const MAX_SAMPLES: usize = 30;
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -43,8 +45,13 @@ type CounterReadings = [Option<PDH_RAW_COUNTER>; COUNTER_PATHS.len()];
 
 pub(super) fn record(cancel: &AtomicBool) -> io::Result<SlowdownCapture> {
     check_cancel(cancel)?;
+    let recorded_at_utc = OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .map_err(io::Error::other)?;
     let started = Instant::now();
     let deadline = started + HORIZON;
+    let mut power = Vec::with_capacity(MAX_SAMPLES + 2);
+    power.push(current_power_state());
     let query = CounterQuery::open();
     check_cancel(cancel)?;
     // SAFETY: These functions take no pointers and use the documented all-groups selector.
@@ -64,6 +71,7 @@ pub(super) fn record(cancel: &AtomicBool) -> io::Result<SlowdownCapture> {
         if sampled_at > deadline {
             break;
         }
+        power.push(current_power_state());
         let counters = query.as_ref().map(CounterQuery::collect);
         check_cancel(cancel)?;
         if Instant::now() > deadline {
@@ -132,9 +140,13 @@ pub(super) fn record(cancel: &AtomicBool) -> io::Result<SlowdownCapture> {
             "no telemetry intervals were collected before the recording deadline",
         ));
     }
+    power.push(current_power_state());
     Ok(SlowdownCapture {
+        recorded_at_utc,
         elapsed_ms: milliseconds(started.elapsed()),
         sample_count: samples.len() as u32,
+        power_source: capture_power(power),
+        summary: summarize(&samples),
         samples,
     })
 }
