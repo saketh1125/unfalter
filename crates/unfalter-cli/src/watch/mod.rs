@@ -10,6 +10,8 @@ use self::linux as native;
 mod windows;
 #[cfg(windows)]
 use self::windows as native;
+#[cfg(windows)]
+pub(crate) use self::windows::physical_memory;
 
 #[cfg(any(target_os = "linux", windows))]
 use {

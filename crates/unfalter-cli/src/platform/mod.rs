@@ -22,6 +22,8 @@ use linux as native;
 mod windows;
 #[cfg(windows)]
 use windows as native;
+#[cfg(windows)]
+pub(crate) use windows::windows_power_status;
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod native {

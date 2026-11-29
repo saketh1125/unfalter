@@ -11,6 +11,10 @@ pub(super) const UNIT: &str = "bytes";
 pub(super) const INTERVAL_SECONDS: Option<u8> = None;
 
 pub(super) fn sample() -> Probe<f64> {
+    physical_memory().map(|(_, available)| available as f64)
+}
+
+pub(crate) fn physical_memory() -> Probe<(u64, u64)> {
     let mut status = MEMORYSTATUSEX {
         dwLength: size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
@@ -26,15 +30,15 @@ pub(super) fn sample() -> Probe<f64> {
         return Err(ProbeError::new(quality, "global_memory_status_ex_failed"));
     }
 
-    available_bytes(status.ullTotalPhys, status.ullAvailPhys)
+    memory_counts(status.ullTotalPhys, status.ullAvailPhys)
 }
 
-fn available_bytes(total: u64, available: u64) -> Probe<f64> {
+fn memory_counts(total: u64, available: u64) -> Probe<(u64, u64)> {
     // JSON numbers in this observation model are f64 and preserve integers through 8 PiB.
-    if total == 0 || available > total || available > (1 << 53) {
+    if total == 0 || available > total || total > (1 << 53) {
         return Err(ProbeError::new(Quality::Invalid, "invalid_physical_memory"));
     }
-    Ok(available as f64)
+    Ok((total, available))
 }
 
 #[cfg(test)]
@@ -43,15 +47,15 @@ mod tests {
 
     #[test]
     fn validates_native_physical_memory_counts() {
-        assert_eq!(available_bytes(100, 42).unwrap(), 42.0);
-        assert_eq!(available_bytes(100, 0).unwrap(), 0.0);
-        assert_eq!(available_bytes(0, 0).unwrap_err().quality, Quality::Invalid);
+        assert_eq!(memory_counts(100, 42).unwrap(), (100, 42));
+        assert_eq!(memory_counts(100, 0).unwrap(), (100, 0));
+        assert_eq!(memory_counts(0, 0).unwrap_err().quality, Quality::Invalid);
         assert_eq!(
-            available_bytes(100, 101).unwrap_err().quality,
+            memory_counts(100, 101).unwrap_err().quality,
             Quality::Invalid
         );
         assert_eq!(
-            available_bytes(u64::MAX, u64::MAX).unwrap_err().quality,
+            memory_counts(u64::MAX, u64::MAX).unwrap_err().quality,
             Quality::Invalid
         );
     }

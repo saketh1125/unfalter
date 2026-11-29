@@ -25,6 +25,12 @@ The app works offline once installed and runs as a standard user. Use the Storag
 
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
 
+## Windows taskbar monitor
+
+Click the Unfalter icon near the clock to open the compact **System monitor**. Windows may put the icon under **Show hidden icons**. You can also open the panel from the dashboard sidebar. The panel shows live CPU, the busiest reported GPU engine, physical RAM, battery charge and power source, and system uptime. It scans storage free space, drive health, and battery health when opened. Missing hardware readings are marked unavailable. Click the icon again, press Escape, or use the panel's close button to dismiss it. Live sampling runs only while the panel is open.
+
+**Open dashboard** returns to the full app. Closing the dashboard keeps Unfalter in the notification area. Right-click the icon and choose **Quit Unfalter** to exit completely. Unfalter does not register itself to start with Windows.
+
 ## Build the Windows MSI
 
 Use Node 24.11.0, the workspace Rust toolchain, and a Visual Studio x64 developer shell with the desktop C++ tools. MSI bundling uses WiX and requires the Windows VBScript optional feature. Windows needs the Microsoft Edge WebView2 Runtime. For an offline installation, arrange the Evergreen Standalone Installer for x64 in advance if the laptop lacks WebView2. The MSI uses the system runtime and can download it when online.
@@ -64,8 +70,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.4-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.4_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.5-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.5_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

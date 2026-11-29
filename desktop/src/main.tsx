@@ -1,11 +1,13 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
 import { SlowdownPanel, type SlowdownRecordings, type SlowdownRecordingState } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
+import { TrayPanel } from './tray-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
-import { formatBytes as bytes } from './display';
+import { displayHealth, formatBytes as bytes, formatPercent as rate, friendly, getVolume } from './display';
 import icon from '../src-tauri/icons/icon.png';
 import './styles.css';
 
@@ -32,14 +34,8 @@ function Icon({ name, size = 18 }: { name: Glyph; size?: number }) {
 }
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const percent = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1, style: 'percent' });
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const unknown = 'Unavailable';
-const volumeId = 'volume.available_ratio';
-
-function rate(value: number | null | undefined) {
-  return value == null ? unknown : percent.format(value / 100);
-}
 
 function memoryLabel(sample?: Observation) {
   return sample?.unit === 'percent' ? 'Memory pressure' : 'Available memory';
@@ -63,21 +59,9 @@ function capacity(value: number | null, unit: string | null) {
   }
 }
 
-function friendly(value: string) {
-  return value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
-}
-
-function displayHealth(drive?: DriveDetail) {
-  return drive?.health ? friendly(drive.health) : unknown;
-}
-
 function mediaName(drive?: DriveDetail) {
   const kind = drive?.kind;
   return kind === 'ssd' ? 'SSD' : kind === 'hdd' ? 'Hard drive' : 'Media type unavailable';
-}
-
-function getVolume(snapshot?: DashboardSnapshot) {
-  return snapshot?.check.data.observations.find((item) => item.metric_id === volumeId);
 }
 
 function MetricCard({ heading, value, detail, glyph, onClick, meter }: {
@@ -296,6 +280,12 @@ function Performance({ initial, platform, openProcesses, recordings, setRecordin
     return () => { cancelled = true; clearTimeout(timer); };
   }, [running]);
 
+  useEffect(() => {
+    if (platform !== 'windows' || !running) return;
+    const listener = getCurrentWindow().listen('dashboard-hidden', () => setRunning(false));
+    return () => { void listener.then((unlisten) => unlisten()).catch(() => {}); };
+  }, [platform, running]);
+
   return (
     <>
       <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} recordings={recordings} setRecordings={setRecordings} />
@@ -373,7 +363,11 @@ function App() {
         <nav aria-label="Diagnostics">
           {sections.map((item) => <button key={item} aria-current={section === item ? 'page' : undefined} onClick={() => setSection(item)}><Icon name={item} />{item}</button>)}
         </nav>
-        <div className="sidebar-footer"><span className="dot" /> Local diagnostics</div>
+        <div className="sidebar-footer">
+          {snapshot?.maintenance.platform === 'windows'
+            ? <button className="button sidebar-monitor" onClick={() => void invoke('open_system_monitor').catch((failure) => setError(actionError(failure, 'The system monitor could not open.')))}><Icon name="Performance" size={16} />System monitor</button>
+            : <><span className="dot" /> Local diagnostics</>}
+        </div>
       </aside>
       <main>
         <header className="page-header">
@@ -402,4 +396,4 @@ function App() {
 }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<App />);
+if (root) createRoot(root).render(isTauri() && getCurrentWindow().label === 'tray-panel' ? <TrayPanel /> : <App />);

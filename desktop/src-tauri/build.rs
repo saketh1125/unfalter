@@ -15,6 +15,11 @@ const COMMANDS: &[&str] = &[
     "disable_startup_entry",
     "undo_startup_entry",
     "reconcile_startup_entry",
+    "read_tray_snapshot",
+    "read_tray_activity",
+    "open_tray_dashboard",
+    "dismiss_tray_panel",
+    "open_system_monitor",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

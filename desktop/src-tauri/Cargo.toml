@@ -1,6 +1,6 @@
 [package]
 name = "unfalter-desktop"
-version = "0.3.4"
+version = "0.3.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,4 +20,6 @@ tauri-plugin-dialog = { version = "2.8.4", default-features = false, features = 
 unfalter-cli = { path = "../../crates/unfalter-cli", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+tauri = { version = "2.13.0", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5.5"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }

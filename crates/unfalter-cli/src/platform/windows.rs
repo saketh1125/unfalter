@@ -484,20 +484,20 @@ pub(super) fn os_version() -> String {
     }
 }
 
-pub(super) fn power_and_profile() -> (PowerState, String) {
+pub(crate) fn windows_power_status() -> Option<SYSTEM_POWER_STATUS> {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` is initialized and writable.
-    let has_status = unsafe { GetSystemPowerStatus(&mut status) } != 0;
-    let power = if !has_status {
-        PowerState::Unknown
-    } else {
-        match status.ACLineStatus {
-            0 => PowerState::Battery,
-            1 => PowerState::Ac,
-            _ => PowerState::Unknown,
-        }
+    (unsafe { GetSystemPowerStatus(&mut status) } != 0).then_some(status)
+}
+
+pub(super) fn power_and_profile() -> (PowerState, String) {
+    let status = windows_power_status();
+    let power = match status.map(|status| status.ACLineStatus) {
+        Some(0) => PowerState::Battery,
+        Some(1) => PowerState::Ac,
+        _ => PowerState::Unknown,
     };
-    if has_status && (status.SystemStatusFlag & 1) != 0 {
+    if status.is_some_and(|status| status.SystemStatusFlag & 1 != 0) {
         return (power, "battery_saver".into());
     }
     let mut scheme_ptr: *mut GUID = null_mut();

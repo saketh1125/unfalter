@@ -3,6 +3,8 @@
 mod actions;
 mod slowdown;
 mod startup_recovery;
+#[cfg(windows)]
+mod tray;
 
 use std::io;
 use std::sync::{Arc, Mutex, TryLockError};
@@ -121,10 +123,17 @@ async fn open_startup_settings() -> Result<(), &'static str> {
 
 fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default();
+    #[cfg(all(windows, not(feature = "recovery-lab")))]
+    let app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        let _ = tray::show_dashboard(app);
+    }));
     #[cfg(windows)]
     let app = app.setup(|app| {
         if let Some(window) = app.get_webview_window("main") {
             set_caption_colors(&window);
+            if let Err(error) = tray::install(app.handle(), &window) {
+                eprintln!("Unfalter could not create its notification-area icon: {error}");
+            }
         }
         Ok(())
     });
@@ -149,7 +158,17 @@ fn main() -> tauri::Result<()> {
             startup_recovery::read_startup_recovery,
             startup_recovery::disable_startup_entry,
             startup_recovery::undo_startup_entry,
-            startup_recovery::reconcile_startup_entry
+            startup_recovery::reconcile_startup_entry,
+            #[cfg(windows)]
+            tray::read_tray_snapshot,
+            #[cfg(windows)]
+            tray::read_tray_activity,
+            #[cfg(windows)]
+            tray::open_tray_dashboard,
+            #[cfg(windows)]
+            tray::dismiss_tray_panel,
+            #[cfg(windows)]
+            tray::open_system_monitor
         ])
         .run(tauri::generate_context!())
 }
