@@ -43,6 +43,8 @@ jobs:
           git diff --exit-code -- desktop/src/contracts.ts
       - run: npm run tauri -- build --ci --no-sign --target x86_64-pc-windows-msvc --bundles msi -- --locked
         working-directory: desktop
+      - name: Check opt-in startup recovery preview
+        run: cargo check --locked --release -p unfalter-desktop --target x86_64-pc-windows-msvc --features recovery-lab
       - name: Stage candidate and checksum
         shell: pwsh
         run: |

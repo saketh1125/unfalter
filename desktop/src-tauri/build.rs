@@ -11,6 +11,10 @@ const COMMANDS: &[&str] = &[
     "open_startup_settings",
     "start_slowdown",
     "cancel_slowdown",
+    "read_startup_recovery",
+    "disable_startup_entry",
+    "undo_startup_entry",
+    "reconcile_startup_entry",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

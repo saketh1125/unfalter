@@ -152,7 +152,7 @@ pub(super) async fn end_process(
 }
 
 #[cfg(windows)]
-fn confirm(
+pub(super) fn confirm(
     window: &WebviewWindow,
     title: &str,
     _action: &str,

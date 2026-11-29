@@ -10,6 +10,8 @@ In Unfalter `0.2.0`, recovery commands (`plan`, `apply`, `undo`, `recover`) rema
 
 All authorization, journal, and undo checks remain preserved intact in source and tests behind `recovery-lab`.
 
+The optional Windows desktop lab build uses the same fixture admission, private journal, and native readback. Its Recovery Lab panel under **Startup & Background** offers one fixed target. Disable and Undo each require a foreground Windows confirmation. **Check pending recovery** records the observed state without attempting the mutation again. Standard desktop packages leave startup entries read-only. See the [desktop build instructions](../desktop/README.md).
+
 ## Threat model and admission
 
 - Treat plans, journal rows, task definitions, task paths, and account display names as input. Re-resolve the task from the current Windows identity and the built-in policy. Match the exact canonical task path, owner, principal, single current-user logon trigger, least-privilege interactive token, definition, access policy, and reviewed executable identity. Refuse protected, shared, elevated, ambiguous, or changed targets.
@@ -52,6 +54,7 @@ With an enabled disposable fixture in place, the optional native adapter test ca
 
 ```powershell
 $env:UNFALTER_TEST_RECOVERY_TARGET = $task
-cargo test --locked -p unfalter-cli --features recovery-lab --bin unfalter native_fixture_round_trips -- --ignored
-cargo test --locked -p unfalter-cli --features recovery-lab --bin unfalter native_fixture_workflow -- --ignored
+cargo test --locked -p unfalter-cli --features recovery-lab --lib native_fixture_round_trips -- --ignored
+cargo test --locked -p unfalter-cli --features recovery-lab --lib native_fixture_workflow -- --ignored
+cargo test --locked -p unfalter-cli --features recovery-lab --lib native_fixture_desktop_declines_then_verifies_disable_and_fresh_undo -- --ignored
 ```

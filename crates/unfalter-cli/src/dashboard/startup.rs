@@ -73,6 +73,25 @@ pub enum StartupCoverageStatus {
     Unsupported,
 }
 
+/// Display state for the single task supported by the opt-in Windows preview.
+#[derive(Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct StartupRecoveryStatus {
+    pub task_path: String,
+    pub state: StartupRecoveryState,
+    pub undo_id: Option<String>,
+    pub needs_reconcile: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum StartupRecoveryState {
+    Enabled,
+    Disabled,
+    Unavailable,
+}
+
 #[cfg(any(not(windows), test))]
 const WINDOWS_SOURCES: [StartupSource; 9] = [
     StartupSource::RegistryUserRun,

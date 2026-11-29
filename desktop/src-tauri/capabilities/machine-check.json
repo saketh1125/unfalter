@@ -6,6 +6,7 @@
     "allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility",
     "allow-scan-storage-cleanup", "allow-clean-storage", "allow-read-processes", "allow-end-process",
     "allow-read-startup", "allow-open-startup-settings",
-    "allow-start-slowdown", "allow-cancel-slowdown"
+    "allow-start-slowdown", "allow-cancel-slowdown", "allow-read-startup-recovery",
+    "allow-disable-startup-entry", "allow-undo-startup-entry", "allow-reconcile-startup-entry"
   ]
 }

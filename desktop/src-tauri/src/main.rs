@@ -2,6 +2,7 @@
 
 mod actions;
 mod slowdown;
+mod startup_recovery;
 
 use std::io;
 use std::sync::{Arc, Mutex, TryLockError};
@@ -144,7 +145,11 @@ fn main() -> tauri::Result<()> {
             read_startup,
             open_startup_settings,
             slowdown::start_slowdown,
-            slowdown::cancel_slowdown
+            slowdown::cancel_slowdown,
+            startup_recovery::read_startup_recovery,
+            startup_recovery::disable_startup_entry,
+            startup_recovery::undo_startup_entry,
+            startup_recovery::reconcile_startup_entry
         ])
         .run(tauri::generate_context!())
 }

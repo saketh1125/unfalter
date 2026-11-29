@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
 import type { StartupCoverageStatus, StartupSnapshot, StartupSource, StartupState } from './contracts';
+import { StartupRecoveryPanel } from './startup-recovery-panel';
 
 const sourceName: Record<StartupSource, string> = {
   registry_user_run: 'Your account · Run registry',
@@ -68,7 +69,8 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
   const matches = snapshot?.entries.filter((entry) =>
     `${entry.name} ${sourceName[entry.source]}`.toLowerCase().includes(search)) ?? [];
 
-  return (
+  return <>
+    <StartupRecoveryPanel refreshInventory={refresh} />
     <section className="panel" aria-labelledby="startup-title">
       <header className="panel-header action-header">
         <div><h2 id="startup-title">Startup sources</h2><p>Inspect startup and sign-in settings. Open Processes to see what is running now.</p></div>
@@ -101,5 +103,5 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
         </div>)}</dl>
       </details>}
     </section>
-  );
+  </>;
 }

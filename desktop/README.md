@@ -15,6 +15,8 @@ In **Processes**, sort by resident RAM, search by app, PID, or executable path, 
 
 On Windows, open **Startup & Background** to search entries from supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Expand **Source coverage** to check which sources Unfalter could read. An entry describes configuration. Use **View running processes** for a live process list or **Open Windows Startup Apps** to manage entries through Windows. Linux collection is pending.
 
+The opt-in Windows **Recovery Lab** preview adds **Disable task**, **Undo disable**, and **Check pending recovery** for the single disposable current-user logon task described in the recovery lab guide. Disable and Undo each open an owned Windows confirmation and verify the task before and after changing its enabled flag. The local journal retains a verified undo across restarts. Checking an interrupted change reads the task without toggling it. The standard installer shows the read-only startup inventory.
+
 On Windows, open **Performance → Record slowdown → Start recording** and reproduce the slowdown. The recording samples CPU, available and committed memory, paging, disk latency, and the top readable CPU processes for about 30 seconds. Select an interval to inspect its readings. Missing counters and disk intervals without completed operations show as **Unavailable**. Use **Cancel recording** to discard an active capture. Leaving Performance also discards the recording. The capture stays in memory and Linux collection is pending.
 
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
@@ -33,6 +35,14 @@ npm run tauri -- build --ci --no-sign --target x86_64-pc-windows-msvc --bundles 
 ```
 
 The MSI is in the workspace's `target/x86_64-pc-windows-msvc/release/bundle/msi/` directory. The Desktop Windows candidate workflow uploads the unsigned MSI and its SHA-256 checksum for internal validation.
+
+To build the opt-in preview executable for a disposable Windows account, prepare the task described in the [recovery lab guide](../docs/recovery-beta.md) and run from this directory:
+
+```powershell
+npm run tauri -- build --ci --no-bundle --target x86_64-pc-windows-msvc --features recovery-lab -- --locked
+```
+
+Open **Startup & Background** in this build. Cancel a disable confirmation and check that the task stays enabled. Confirm a new disable, reopen the app, and confirm **Undo disable**. Check that Windows reports the restored flag and original task definition.
 
 ## Build the Linux RPM and DEB
 

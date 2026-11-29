@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 description = "Local system diagnostics for Windows and Linux"
 
+[features]
+recovery-lab = ["unfalter-cli/recovery-lab"]
+
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
 

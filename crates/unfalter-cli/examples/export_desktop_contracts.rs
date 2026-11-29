@@ -5,8 +5,8 @@ use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPrev
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
 use unfalter_cli::dashboard::slowdown::{SlowdownCapture, SlowdownProcess, SlowdownSample};
 use unfalter_cli::dashboard::startup::{
-    StartupCoverage, StartupCoverageStatus, StartupEntry, StartupEvidence, StartupSnapshot,
-    StartupSource, StartupState,
+    StartupCoverage, StartupCoverageStatus, StartupEntry, StartupEvidence, StartupRecoveryState,
+    StartupRecoveryStatus, StartupSnapshot, StartupSource, StartupState,
 };
 use unfalter_cli::dashboard::{
     BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, StorageMaintenance,
@@ -47,6 +47,8 @@ fn main() -> io::Result<()> {
         StartupCoverageStatus::decl(&config),
         StartupCoverage::decl(&config),
         StartupSnapshot::decl(&config),
+        StartupRecoveryState::decl(&config),
+        StartupRecoveryStatus::decl(&config),
         SlowdownProcess::decl(&config),
         SlowdownSample::decl(&config),
         SlowdownCapture::decl(&config),
