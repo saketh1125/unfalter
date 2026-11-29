@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
-import { SlowdownPanel } from './slowdown-panel';
+import { SlowdownPanel, type SlowdownRecordings, type SlowdownRecordingState } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
 import { formatBytes as bytes } from './display';
@@ -270,7 +270,7 @@ function MemoryChart({ samples }: { samples: Observation[] }) {
   );
 }
 
-function Performance({ initial, platform, openProcesses }: { initial?: Observation; platform?: string; openProcesses: () => void }) {
+function Performance({ initial, platform, openProcesses, recordings, setRecordings }: SlowdownRecordingState & { initial?: Observation; platform?: string; openProcesses: () => void }) {
   const [running, setRunning] = useState(false);
   const [samples, setSamples] = useState<Observation[]>([]);
   const [error, setError] = useState('');
@@ -298,7 +298,7 @@ function Performance({ initial, platform, openProcesses }: { initial?: Observati
 
   return (
     <>
-      <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} />
+      <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} recordings={recordings} setRecordings={setRecordings} />
       <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
         <div className="performance-toolbar">
           <strong>{memoryValue(current)}</strong>
@@ -319,7 +319,7 @@ const sectionCopy: Record<Section, string> = {
   Overview: 'Storage, battery, and memory readings from this machine.',
   Storage: 'Volume capacity, drive health, and your system’s maintenance tools.',
   Battery: 'Current charge, capacity health, and cycle counts when available.',
-  Performance: 'Record a slowdown or watch memory readings in real time.',
+  Performance: 'Compare activity before and after a change, or watch memory in real time.',
   Processes: 'See what is running, how much RAM it uses, and its parent process where available.',
   'Startup & Background': 'See apps and tasks configured to start with Windows or at sign-in.',
 };
@@ -332,6 +332,7 @@ function App() {
   const [section, setSection] = useState<Section>('Overview');
   const [driveId, setDriveId] = useState('');
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>();
+  const [recordings, setRecordings] = useState<SlowdownRecordings>({});
   const [refreshing, setRefreshing] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -391,7 +392,7 @@ function App() {
           {section === 'Overview' && <Overview snapshot={snapshot} go={go} />}
           {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} onCleaned={() => void refresh()} />}
           {section === 'Battery' && <Battery snapshot={snapshot} />}
-          {section === 'Performance' && <Performance initial={snapshot?.memory} platform={snapshot?.maintenance.platform} openProcesses={() => go('Processes')} />}
+          {section === 'Performance' && <Performance initial={snapshot?.memory} platform={snapshot?.maintenance.platform} openProcesses={() => go('Processes')} recordings={recordings} setRecordings={setRecordings} />}
           {section === 'Processes' && <ProcessPanel onStopped={() => void refresh()} memorySummary={snapshot?.memory.quality === 'VALID' ? `${memoryValue(snapshot.memory)} · ${memoryLabel(snapshot.memory)}` : undefined} />}
           {section === 'Startup & Background' && <StartupPanel openProcesses={() => go('Processes')} />}
         </div>

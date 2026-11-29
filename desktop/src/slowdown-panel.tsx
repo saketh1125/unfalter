@@ -1,46 +1,57 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { SlowdownCapture } from './contracts';
 import { formatBytes } from './display';
+import { SlowdownComparison } from './slowdown-comparison';
 
 type CaptureResult =
   | { status: 'completed'; capture: SlowdownCapture }
   | { status: 'canceled' }
   | { status: 'failed'; message: string };
 
-type Request = { id?: number; leaving: boolean };
+type Request = { id?: number; leaving: boolean; discard: boolean };
+type CaptureSlot = 'before' | 'after';
+export type SlowdownRecordings = Partial<Record<CaptureSlot, SlowdownCapture>>;
+
+export type SlowdownRecordingState = {
+  recordings: SlowdownRecordings;
+  setRecordings: Dispatch<SetStateAction<SlowdownRecordings>>;
+};
+
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 function metric(value: number | null | undefined, unit: string) {
   return value == null ? 'Unavailable' : `${number.format(value)}${unit}`;
 }
 
-export function SlowdownPanel({ platform, onStarted }: { platform?: string; onStarted: () => void }) {
+export function SlowdownPanel({ platform, onStarted, recordings, setRecordings }: SlowdownRecordingState & { platform?: string; onStarted: () => void }) {
   const request = useRef<Request | null>(null);
   const [pending, setPending] = useState(false);
   const [recordingId, setRecordingId] = useState<number>();
   const [canceling, setCanceling] = useState(false);
-  const [capture, setCapture] = useState<SlowdownCapture>();
-  const [selected, setSelected] = useState(0);
+  const [showing, setShowing] = useState<CaptureSlot>(recordings.after ? 'after' : 'before');
+  const [selected, setSelected] = useState<number>();
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const supported = platform === 'windows';
+  const { before, after } = recordings;
+  const capture = recordings[showing];
+  const next = before ? 'after' : 'before';
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     const active = request.current;
     if (!active) return;
     active.leaving = true;
     if (active.id !== undefined) void invoke('cancel_slowdown', { id: active.id }).catch(() => {});
   }, []);
 
-  async function start() {
+  async function start(slot: CaptureSlot) {
     if (request.current) return;
-    const active: Request = { leaving: false };
+    const active: Request = { leaving: false, discard: false };
     request.current = active;
     setPending(true);
-    setCapture(undefined);
     setError('');
-    setStatus('Recording. Reproduce the slowdown now.');
+    setStatus(`Recording ${slot}. Reproduce the slowdown now.`);
     const result = new Channel<CaptureResult>();
     result.onmessage = (message) => {
       if (request.current !== active) return;
@@ -49,12 +60,13 @@ export function SlowdownPanel({ platform, onStarted }: { platform?: string; onSt
       setPending(false);
       setCanceling(false);
       setRecordingId(undefined);
-      if (message.status === 'completed') {
-        setCapture(message.capture);
-        setSelected(busiestSample(message.capture));
-        setStatus('Recording complete.');
-      } else if (message.status === 'canceled') {
+      if (active.discard || message.status === 'canceled') {
         setStatus('Recording canceled.');
+      } else if (message.status === 'completed') {
+        setRecordings((current) => slot === 'before' ? { before: message.capture } : { ...current, after: message.capture });
+        setShowing(slot);
+        setSelected(undefined);
+        setStatus(slot === 'before' ? 'Before recorded.' : 'After recorded.');
       } else {
         setStatus('');
         setError(message.message);
@@ -76,29 +88,55 @@ export function SlowdownPanel({ platform, onStarted }: { platform?: string; onSt
   }
 
   async function cancel() {
-    if (recordingId === undefined) return;
+    const active = request.current;
+    if (!active || recordingId === undefined) return;
+    active.discard = true;
     setCanceling(true);
     setError('');
     try { await invoke('cancel_slowdown', { id: recordingId }); }
     catch (failure) {
+      if (request.current !== active) return;
+      active.discard = false;
       setCanceling(false);
       setError(typeof failure === 'string' ? failure : 'Unable to cancel the recording.');
     }
   }
 
+  function showTimeline(slot: CaptureSlot) {
+    setShowing(slot);
+    setSelected(undefined);
+  }
+
+  function clear() {
+    setRecordings({});
+    showTimeline('before');
+    setStatus('Recordings cleared.');
+    setError('');
+  }
+
   return (
     <section className="panel" aria-labelledby="slowdown-title">
       <header className="panel-header action-header">
-        <div><h2 id="slowdown-title">Record slowdown</h2><p>Sample CPU, memory, and disk activity for about 30 seconds. The recording stays in this view.</p></div>
+        <div><h2 id="slowdown-title">Record slowdown</h2><p>Record the same activity before and after one change. Each recording takes about 30 seconds and stays in this app session.</p></div>
         {supported && <div className="toolbar">
-          <button className="button primary" disabled={pending} onClick={() => void start()}>Start recording</button>
+          <button className="button primary" disabled={pending} onClick={() => void start(next)}>{after ? 'Replace after' : before ? 'Record after' : 'Record before'}</button>
+          {before && <button className="button" disabled={pending} onClick={() => void start('before')}>{after ? 'Start new comparison' : 'Replace before'}</button>}
+          {before && <button className="button" disabled={pending} onClick={clear}>Clear recordings</button>}
           {pending && <button className="button" disabled={recordingId === undefined || canceling} onClick={() => void cancel()}>{canceling ? 'Canceling…' : 'Cancel recording'}</button>}
         </div>}
       </header>
       {!supported && <p className="action-note">{platform === undefined ? 'Waiting for platform information.' : 'Slowdown recording is available on Windows. Linux collection is pending.'}</p>}
-      {status && <p className="action-note" role="status">{status}</p>}
+      <p className="action-note slowdown-status" role="status">{status}</p>
       {error && <p className="action-note" role="alert">{error}</p>}
-      {capture && capture.samples.length > 0 && <CaptureReport capture={capture} selected={selected} onSelect={setSelected} />}
+      {before && !after && <p className="action-note">Make one change, then repeat the same activity for After. You can visit other sections and come back.</p>}
+      {before && after && <SlowdownComparison before={before} after={after} />}
+      {capture && capture.samples.length > 0 && <>
+        <div className="panel-actions slowdown-timelines" role="group" aria-label="Inspect a recording timeline">
+          {before && <button className="button" aria-pressed={showing === 'before'} onClick={() => showTimeline('before')}>Before timeline</button>}
+          {after && <button className="button" aria-pressed={showing === 'after'} onClick={() => showTimeline('after')}>After timeline</button>}
+        </div>
+        <CaptureReport capture={capture} selected={selected ?? busiestSample(capture)} onSelect={setSelected} />
+      </>}
     </section>
   );
 }
