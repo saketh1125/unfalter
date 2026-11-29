@@ -32,6 +32,13 @@ const coverageState: Record<StartupCoverageStatus, string> = {
   unsupported: 'Unsupported',
 };
 
+const attributionDetail: Record<StartupCoverageStatus, string> = {
+  available: 'Matches compare explicit executable paths in the Run registry or Startup folders with processes observed in your current Windows session.',
+  partial: 'Some running processes could not be checked. Matches use explicit executable paths from the Run registry or Startup folders and processes observed in your Windows session.',
+  unavailable: 'Running process evidence was unavailable during this scan.',
+  unsupported: 'Running process matching is unavailable on this platform.',
+};
+
 let pendingScan: Promise<StartupSnapshot> | undefined;
 
 function readStartup() {
@@ -72,12 +79,13 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
   const search = query.trim().toLowerCase();
   const matches = snapshot?.entries.filter((entry) =>
     `${entry.name} ${sourceName[entry.source]}`.toLowerCase().includes(search)) ?? [];
+  const runningMatches = matches.filter(({ evidence }) => evidence === 'running_executable_match').length;
 
   return <>
     <StartupRecoveryPanel refreshInventory={refresh} />
     <section className="panel" aria-labelledby="startup-title">
       <header className="panel-header action-header">
-        <div><h2 id="startup-title">Startup sources</h2><p>Inspect startup and sign-in settings. Open Processes to see what is running now.</p></div>
+        <div><h2 id="startup-title">Startup sources</h2><p>Inspect startup and sign-in settings and check which configured executables are running.</p></div>
         <div className="toolbar">
           <button className="button" disabled={pending} onClick={() => void refresh()}>{pending ? 'Reading…' : 'Refresh sources'}</button>
           {hasWindowsSettings && <button className="button" disabled={opening} onClick={() => void openSettings()}>{opening ? 'Opening…' : 'Open Windows Startup Apps'}</button>}
@@ -91,11 +99,21 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
         {snapshot.entries.length > 0 && <div className="process-filters">
           <label>Search entries<input value={query} placeholder="Name or source" onChange={(event) => setQuery(event.target.value)} /></label>
         </div>}
-        <p className="action-note" role="status">{matches.length} of {snapshot.entries.length} configured entries shown.</p>
+        <p className="action-note" role="status">
+          {matches.length} of {snapshot.entries.length} configured entries shown.
+          {(snapshot.attribution === 'available' || snapshot.attribution === 'partial') && <> {runningMatches} configured {runningMatches === 1 ? 'match' : 'matches'} to running executables.</>}
+        </p>
+        <p className="action-note">
+          {attributionDetail[snapshot.attribution]}
+          {(snapshot.attribution === 'available' || snapshot.attribution === 'partial') && <> An executable could also have been opened manually or by another program.</>}
+        </p>
         <ul className="process-list">
           {matches.map((entry) => <li className="startup-row" key={entry.id}>
             <div><strong>{entry.name}</strong><div className="quiet">{sourceName[entry.source]}</div></div>
-            <span>{entryState[entry.state]}</span>
+            <div>
+              <span>{entryState[entry.state]}</span>
+              {entry.evidence === 'running_executable_match' && <div className="quiet">Configured match to a running executable</div>}
+            </div>
           </li>)}
         </ul>
       </>}

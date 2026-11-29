@@ -43,6 +43,7 @@ pub(super) fn read() -> StartupSnapshot {
     let systemd = start_probe(&SYSTEMD_ACTIVE, read_systemd);
     let mut snapshot = read_probe(xdg, deadline).unwrap_or_else(|| StartupSnapshot {
         entries: Vec::new(),
+        attribution: StartupCoverageStatus::Unsupported,
         coverage: [
             StartupSource::XdgUserAutostart,
             StartupSource::XdgSystemAutostart,
@@ -143,6 +144,7 @@ fn scan_xdg(
         &mut higher_unread,
     );
     StartupSnapshot {
+        attribution: StartupCoverageStatus::Unsupported,
         entries,
         coverage: vec![user, system],
     }
@@ -721,6 +723,7 @@ agent.service enabled disabled\n",
     #[test]
     fn native_read_returns_configuration_evidence_and_explicit_coverage() {
         let snapshot = read();
+        assert_eq!(snapshot.attribution, StartupCoverageStatus::Unsupported);
         assert_eq!(
             snapshot
                 .coverage

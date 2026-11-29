@@ -1,6 +1,8 @@
 use std::io::{self, Write};
 
 use ts_rs::{Config, TS};
+use unfalter_cli::dashboard::battery::{BatteryPowerReading, BatteryPowerSample, SleepStudySave};
+use unfalter_cli::dashboard::cleanup::folder_usage::{FolderUsage, FolderUsageRow};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
 use unfalter_cli::dashboard::slowdown::{
@@ -14,6 +16,10 @@ use unfalter_cli::dashboard::startup::{
 use unfalter_cli::dashboard::{
     BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, StorageMaintenance,
     StorageSnapshot,
+};
+use unfalter_cli::desktop_history::{
+    CpuReference, SnapshotComparison, SnapshotHistory, SnapshotMetric, SnapshotMetricId,
+    SnapshotReading, SnapshotSummary,
 };
 use unfalter_cli::{CheckStatus, Failure, MachineCheck};
 use unfalter_core::{Capability, CheckData, Finding, Observation, Quality};
@@ -36,11 +42,23 @@ fn main() -> io::Result<()> {
         StorageSnapshot::decl(&config),
         BatteryDetail::decl(&config),
         BatterySnapshot::decl(&config),
+        BatteryPowerReading::decl(&config),
+        BatteryPowerSample::decl(&config),
+        SleepStudySave::decl(&config),
         StorageMaintenance::decl(&config),
         DashboardSnapshot::decl(&config),
         CleanupGroup::decl(&config),
         CleanupPreview::decl(&config),
         CleanupOutcome::decl(&config),
+        FolderUsageRow::decl(&config),
+        FolderUsage::decl(&config),
+        SnapshotSummary::decl(&config),
+        CpuReference::decl(&config),
+        SnapshotHistory::decl(&config),
+        SnapshotMetricId::decl(&config),
+        SnapshotReading::decl(&config),
+        SnapshotMetric::decl(&config),
+        SnapshotComparison::decl(&config),
         ProcessEntry::decl(&config),
         ProcessSnapshot::decl(&config),
         StartupSource::decl(&config),

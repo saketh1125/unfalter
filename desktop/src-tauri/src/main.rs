@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod battery;
+mod cleanup_advice;
+mod folder_usage;
+mod history;
 mod slowdown;
 mod startup_recovery;
 #[cfg(windows)]
@@ -141,6 +145,7 @@ fn main() -> tauri::Result<()> {
     });
     app.manage(CurrentSnapshot::default())
         .manage(actions::CleanupState::default())
+        .manage(folder_usage::FolderHistory::default())
         .manage(actions::ProcessAction::default())
         .manage(slowdown::CaptureState::default())
         .plugin(tauri_plugin_dialog::init())
@@ -151,6 +156,13 @@ fn main() -> tauri::Result<()> {
             open_storage_utility,
             actions::scan_storage_cleanup,
             actions::clean_storage,
+            cleanup_advice::analyze_cleanup,
+            folder_usage::read_folder_usage,
+            history::read_snapshot_history,
+            history::save_snapshot,
+            history::compare_snapshot,
+            battery::sample_battery_power,
+            battery::save_sleepstudy_report,
             actions::read_processes,
             actions::end_process,
             read_startup,

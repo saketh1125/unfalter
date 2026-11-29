@@ -1,4 +1,4 @@
-mod battery;
+pub mod battery;
 pub mod cleanup;
 mod maintenance;
 pub mod processes;

@@ -104,7 +104,8 @@ export function StartupRecoveryPanel({ refreshInventory }: { refreshInventory: (
         </div> : recovery.state === 'disabled' && undoId ? <div className="action-footer">
           <p>Undo restores the task using the latest verified recovery record.</p>
           <button className="button" disabled={busy} onClick={() => void act('undo', undoId)}>Undo disable</button>
-        </div> : recovery.state === 'unavailable' ? <p className="action-note">The reviewed lab task is missing or did not pass the safety checks.</p> : null}
+        </div> : recovery.state === 'unavailable' ? <p className="action-note">The reviewed lab task is missing or did not pass the safety checks.</p> :
+          <p className="action-note">Undo is available after Unfalter verifies a disable and the task still matches that recovery record.</p>}
       </>}
     </section>
   );

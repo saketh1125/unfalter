@@ -237,6 +237,28 @@ impl Collector {
         )
     }
 
+    pub(crate) fn save_snapshot(
+        &self,
+        sampled_at: &str,
+        unix_time: i64,
+        data: &CheckData,
+    ) -> Result<i64, Error> {
+        if let Some(db) = reader(&self.path)?
+            && !matches!(schema_state(&db)?, SchemaState::Empty)
+            && let Some(id) = db
+                .query_row(
+                    "SELECT id FROM runs WHERE sampled_at_unix = ?1 AND sampled_at_utc = ?2
+                     ORDER BY id DESC LIMIT 1",
+                    params![unix_time, sampled_at],
+                    |row| row.get(0),
+                )
+                .optional()?
+        {
+            return Ok(id);
+        }
+        self.save(sampled_at, unix_time, data, None)
+    }
+
     pub(crate) fn record_scheduled_skip(
         &self,
         outcome: ScheduledOutcome,
@@ -341,18 +363,34 @@ pub(crate) fn latest() -> Result<SavedCheck, Error> {
 }
 
 pub(crate) fn latest_at(path: &Path) -> Result<SavedCheck, Error> {
+    read_check_at(path, None)
+}
+
+pub(crate) fn read_run(id: i64) -> Result<SavedCheck, Error> {
+    let path = state::directory()?.join(DATABASE);
+    read_check_at(&path, Some(id))
+}
+
+fn read_check_at(path: &Path, id: Option<i64>) -> Result<SavedCheck, Error> {
     let mut db = reader(path)?.ok_or(Error::NoHistory)?;
     let snapshot = db.transaction()?;
     if matches!(schema_state(&snapshot)?, SchemaState::Empty) {
         return Err(Error::NoHistory);
     }
-    let run: Option<(i64, String)> = snapshot
-        .query_row(
+    let read_row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+    let run: Option<(i64, String)> = match id {
+        Some(id) => snapshot.query_row(
+            "SELECT id, sampled_at_utc FROM runs WHERE id = ?1",
+            [id],
+            read_row,
+        ),
+        None => snapshot.query_row(
             "SELECT id, sampled_at_utc FROM runs ORDER BY id DESC LIMIT 1",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+            read_row,
+        ),
+    }
+    .optional()?;
     let (run_id, sampled_at_utc) = run.ok_or(Error::NoHistory)?;
     let observations = {
         let mut stmt = snapshot
@@ -373,6 +411,21 @@ pub(crate) fn latest_at(path: &Path) -> Result<SavedCheck, Error> {
         sampled_at_utc,
         data: CheckData::assess(observations),
     })
+}
+
+pub(crate) fn recent_runs() -> Result<Vec<(i64, String)>, Error> {
+    let path = state::directory()?.join(DATABASE);
+    let Some(db) = reader(&path)? else {
+        return Ok(Vec::new());
+    };
+    if matches!(schema_state(&db)?, SchemaState::Empty) {
+        return Ok(Vec::new());
+    }
+    let mut query = db.prepare(
+        "SELECT id, sampled_at_utc FROM runs ORDER BY sampled_at_unix DESC, id DESC LIMIT 600",
+    )?;
+    let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect::<Result<_, _>>().map_err(Into::into)
 }
 
 pub(crate) fn read_history_summary() -> Result<Option<(i64, String)>, Error> {
@@ -1302,6 +1355,34 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap()
+    }
+
+    #[test]
+    fn snapshot_save_reuses_the_exact_timestamp_and_reads_the_selected_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(DATABASE);
+        let collector = Collector {
+            path: path.clone(),
+            _lease: File::create(temp.path().join("collect.lock")).unwrap(),
+        };
+        let later = "2026-11-28T00:00:00.001Z";
+        let first_check = CheckData::assess(vec![reading()]);
+        let first = collector.save_snapshot(TIME, 1, &first_check).unwrap();
+        assert_eq!(
+            collector.save_snapshot(TIME, 1, &first_check).unwrap(),
+            first
+        );
+
+        let mut later_reading = reading();
+        later_reading.sampled_at_utc = later.into();
+        let later_check = CheckData::assess(vec![later_reading]);
+        let second = collector.save_snapshot(later, 1, &later_check).unwrap();
+        assert_ne!(first, second);
+
+        let loaded = read_check_at(&path, Some(first)).unwrap();
+        assert_eq!(loaded.sampled_at_utc, TIME);
+        assert_eq!(loaded.data.observations[0].sampled_at_utc, TIME);
+        assert_eq!(latest_at(&path).unwrap().sampled_at_utc, later);
     }
 
     fn sample_context(power: PowerState) -> SessionContext {

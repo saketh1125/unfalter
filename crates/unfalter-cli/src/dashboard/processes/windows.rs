@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsString, c_void};
 use std::io;
 use std::os::windows::ffi::OsStringExt;
@@ -6,7 +6,9 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, PathBuf};
 use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    ERROR_NO_MORE_FILES, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::Security::{
     GetLengthSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenElevation,
     TokenSessionId, TokenUser,
@@ -17,8 +19,8 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessTimes, IsProcessCritical, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW,
-    TerminateProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_LocalAppData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath,
@@ -54,6 +56,47 @@ impl Owner {
             && self.session == target.session
             && self.user == target.user
     }
+}
+
+/// Collect executable paths with an observed account and interactive session match.
+pub(in crate::dashboard) fn current_session_images() -> io::Result<(HashSet<OsString>, bool)> {
+    // SAFETY: The current-process pseudohandle is valid for the duration of this call.
+    let owner = read_owner(unsafe { GetCurrentProcess() })
+        .filter(|owner| owner.session != 0)
+        .ok_or(io::ErrorKind::PermissionDenied)?;
+    let entries = enumerate()?;
+    let mut partial = entries.len() > MAX_PROCESSES;
+    let mut images = HashSet::new();
+    for entry in entries.iter().take(MAX_PROCESSES) {
+        if entry.th32ProcessID <= 4 {
+            continue;
+        }
+        let Some(process) = open(
+            entry.th32ProcessID,
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+        ) else {
+            partial = true;
+            continue;
+        };
+        let handle = process.as_raw_handle();
+        let Some(target) = read_owner(handle) else {
+            partial = true;
+            continue;
+        };
+        if target.session != owner.session || target.user != owner.user {
+            continue;
+        }
+        let identity = read_identity(handle);
+        // SAFETY: This live handle includes PROCESS_SYNCHRONIZE. Zero means a nonblocking poll.
+        match (unsafe { WaitForSingleObject(handle, 0) }, identity) {
+            (WAIT_TIMEOUT, Some(identity)) => {
+                images.insert(identity.image.into_os_string());
+            }
+            (WAIT_OBJECT_0, _) => (),
+            _ => partial = true,
+        }
+    }
+    Ok((images, partial))
 }
 
 struct Roots {
@@ -419,6 +462,16 @@ mod tests {
     use super::super::fixture::DisposableChild;
     use super::super::stop_process;
     use super::*;
+
+    #[test]
+    #[ignore = "requires a running interactive Windows session"]
+    fn native_current_session_reports_own_running_image() -> io::Result<()> {
+        // SAFETY: The current-process pseudohandle is valid for the duration of this call.
+        let expected = read_identity(unsafe { GetCurrentProcess() }).ok_or_else(changed)?;
+        let (images, _) = current_session_images()?;
+        assert!(images.contains(expected.image.as_os_str()));
+        Ok(())
+    }
 
     #[test]
     fn native_stop_ends_only_the_disposable_child() -> io::Result<()> {

@@ -14,6 +14,9 @@ use windows as native;
 
 const MAX_PROCESSES: usize = 4096;
 
+#[cfg(windows)]
+pub(super) use windows::current_session_images;
+
 /// Process working sets and observed review signals.
 #[derive(Serialize)]
 #[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]

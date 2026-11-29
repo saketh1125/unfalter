@@ -13,6 +13,7 @@ mod windows;
 pub struct StartupSnapshot {
     pub entries: Vec<StartupEntry>,
     pub coverage: Vec<StartupCoverage>,
+    pub attribution: StartupCoverageStatus,
 }
 
 #[derive(Debug, Serialize)]
@@ -66,6 +67,7 @@ pub enum StartupState {
 #[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
 pub enum StartupEvidence {
     ConfigurationOnly,
+    RunningExecutableMatch,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -121,6 +123,7 @@ pub fn read_startup() -> io::Result<StartupSnapshot> {
     #[cfg(not(any(windows, target_os = "linux")))]
     Ok(StartupSnapshot {
         entries: Vec::new(),
+        attribution: StartupCoverageStatus::Unsupported,
         coverage: WINDOWS_SOURCES
             .into_iter()
             .map(|source| StartupCoverage {

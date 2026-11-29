@@ -54,6 +54,13 @@ mod native {
         ))]
     }
 
+    pub(super) fn battery_power() -> Vec<Probe<Option<f64>>> {
+        vec![Err(ProbeError::new(
+            Quality::Unsupported,
+            "unsupported_platform",
+        ))]
+    }
+
     pub(super) fn os_version() -> String {
         OS_FAMILY.into()
     }
@@ -119,6 +126,14 @@ pub(crate) fn current_power_state() -> PowerState {
 
 pub(crate) fn battery_details() -> (&'static str, Vec<Probe<BatteryDetail>>) {
     (native::BATTERY_SOURCE, native::battery_details())
+}
+
+pub(crate) fn battery_power() -> (&'static str, Vec<Probe<Option<f64>>>) {
+    (native::BATTERY_SOURCE, native::battery_power())
+}
+
+pub(crate) fn system_volume() -> Probe<VolumeReading> {
+    native::volume()
 }
 
 pub(crate) fn current_temperature() -> TemperatureReading {

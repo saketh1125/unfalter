@@ -45,6 +45,46 @@ pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
     report_batteries(read_battery_detail)
 }
 
+pub(super) fn battery_power() -> Vec<Probe<Option<f64>>> {
+    report_batteries(read_battery_power)
+}
+
+fn read_battery_power(device: &Path) -> io::Result<Option<Option<f64>>> {
+    if !is_present_battery(device)?
+        || read_attribute(device, "scope")?.is_some_and(|value| value.trim() == "Device")
+    {
+        return Ok(None);
+    }
+    let value = |name| {
+        read_attribute(device, name)
+            .ok()
+            .flatten()?
+            .trim()
+            .parse::<i64>()
+            .ok()
+    };
+    let watts = value("power_now")
+        .map(|power| power.unsigned_abs() as f64 / 1e6)
+        .or_else(|| {
+            let current = value("current_now")?.unsigned_abs() as f64;
+            let voltage = value("voltage_now").filter(|voltage| *voltage > 0)? as f64;
+            Some(current * voltage / 1e12)
+        });
+    let status = read_attribute(device, "status")?;
+    Ok(Some(watts.and_then(|watts| {
+        signed_watts(status.as_deref()?.trim(), watts)
+    })))
+}
+
+fn signed_watts(status: &str, watts: f64) -> Option<f64> {
+    match status {
+        "Charging" if watts > 0.0 => Some(watts),
+        "Discharging" if watts > 0.0 => Some(-watts),
+        "Full" | "Not charging" if watts == 0.0 => Some(0.0),
+        _ => None,
+    }
+}
+
 fn report_batteries<T>(read: impl Fn(&Path) -> io::Result<Option<T>>) -> Vec<Probe<T>> {
     match enumerate_batteries(Path::new(POWER_SUPPLY), read) {
         Ok(readings) if readings.is_empty() => {
@@ -487,6 +527,28 @@ pub(super) fn external_cpu_busy(before: &CpuSample, after: &CpuSample) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_power_uses_sysfs_units_and_requires_known_direction() {
+        let directory = tempfile::tempdir().unwrap();
+        let device = directory.path();
+        for (name, value) in [
+            ("type", "Battery\n"),
+            ("status", "Discharging\n"),
+            ("current_now", "-1500000\n"),
+            ("voltage_now", "12000000\n"),
+        ] {
+            fs::write(device.join(name), value).unwrap();
+        }
+        assert_eq!(read_battery_power(device).unwrap(), Some(Some(-18.0)));
+
+        fs::write(device.join("power_now"), "24000000\n").unwrap();
+        fs::write(device.join("status"), "Charging\n").unwrap();
+        assert_eq!(read_battery_power(device).unwrap(), Some(Some(24.0)));
+
+        fs::write(device.join("status"), "Unknown\n").unwrap();
+        assert_eq!(read_battery_power(device).unwrap(), Some(None));
+    }
 
     #[test]
     fn parses_sysfs_capacity_and_rejects_negative_or_overflowing_values() {

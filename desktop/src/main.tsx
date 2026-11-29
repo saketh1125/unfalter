@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
+import { BatteryDiagnostics } from './battery-diagnostics';
+import { FolderUsagePanel } from './folder-usage-panel';
+import { HistoryPanel } from './history-panel';
 import { SlowdownPanel, type SlowdownRecordings, type SlowdownRecordingState } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
@@ -9,12 +12,13 @@ import { displayHealth, formatBytes as bytes, formatPercent as rate, friendly, g
 import icon from '../src-tauri/icons/icon.png';
 import './styles.css';
 
-const sections = ['Overview', 'Storage', 'Battery', 'Performance', 'Processes', 'Startup & Background'] as const;
+const sections = ['Overview', 'History', 'Storage', 'Battery', 'Performance', 'Processes', 'Startup & Background'] as const;
 type Section = (typeof sections)[number];
 type Glyph = Section | 'Refresh' | 'Export' | 'Arrow' | 'Check' | 'Warning';
 
 const paths: Record<Glyph, ReactNode> = {
   Overview: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
+  History: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
   Storage: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h18m-14 3h1m4 0h1"/></>,
   Battery: <><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4M6 11v2m4-2v2m4-2v2"/></>,
   Performance: <path d="M2 12h5l3-7 4 14 3-7h5"/>,
@@ -167,6 +171,7 @@ function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: Da
         </div>
       </Panel>
       <CleanupPanel onCleaned={onCleaned} />
+      <FolderUsagePanel />
       <Panel title="Physical drives" description="Health and counters reported by each drive or the operating system.">
         {!!drive ? <>
           <DeviceSelector options={drives} selected={drive.id} onSelect={setSelected} />
@@ -203,7 +208,7 @@ function Battery({ snapshot }: { snapshot?: DashboardSnapshot }) {
   const battery = batteries.find((item) => item.id === selected) ?? batteries[0];
   const power = snapshot?.battery.power_source;
   return (
-    <Panel title="Battery readings">
+    <><Panel title="Battery readings">
       {battery ? <>
         <DeviceSelector options={batteries.map((item, index) => ({ id: item.id, name: `Battery ${index + 1}` }))} selected={battery.id} onSelect={setSelected} />
         <BatteryGauges battery={battery} />
@@ -216,7 +221,7 @@ function Battery({ snapshot }: { snapshot?: DashboardSnapshot }) {
         ]} />
       </> : <p className="empty-note">{snapshot?.battery.coverage === 'absent' ? 'No battery detected on this machine.' : snapshot ? 'No battery readings were available.' : 'Waiting for battery measurements.'}</p>}
       {snapshot && <Coverage source={snapshot.battery.source} coverage={snapshot.battery.coverage} />}
-    </Panel>
+    </Panel><BatteryDiagnostics windows={snapshot?.maintenance.platform === 'windows'} /></>
   );
 }
 
@@ -299,6 +304,7 @@ function Performance({ initial, platform, openProcesses, recordings, setRecordin
 
 const sectionCopy: Record<Section, string> = {
   Overview: 'Storage, battery, and memory readings from this machine.',
+  History: 'Save a local snapshot, compare earlier measurements, and see your CPU baseline status.',
   Storage: 'Volume capacity, drive health, and your system’s maintenance tools.',
   Battery: 'Current charge, capacity health, and cycle counts when available.',
   Performance: 'Compare activity before and after a change, or watch memory in real time.',
@@ -376,6 +382,7 @@ function App() {
         {error && <p className="alert" role="alert"><Icon name="Warning" />{error}</p>}
         <div key={section} className="view">
           {section === 'Overview' && <Overview snapshot={snapshot} go={go} />}
+          {section === 'History' && <HistoryPanel sampledAtUtc={snapshot?.check.sampled_at_utc} refreshing={refreshing} />}
           {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} onCleaned={() => void refresh()} />}
           {section === 'Battery' && <Battery snapshot={snapshot} />}
           {section === 'Performance' && <Performance initial={snapshot?.memory} platform={snapshot?.maintenance.platform} openProcesses={() => go('Processes')} recordings={recordings} setRecordings={setRecordings} />}

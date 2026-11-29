@@ -1,6 +1,6 @@
 [package]
 name = "unfalter-desktop"
-version = "0.3.6"
+version = "0.3.7"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,7 +14,9 @@ recovery-lab = ["unfalter-cli/recovery-lab"]
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls-no-alpn"] }
 serde = { workspace = true, features = ["rc"] }
+serde_json.workspace = true
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = { version = "2.8.4", default-features = false, features = ["xdg-portal"] }
 unfalter-cli = { path = "../../crates/unfalter-cli", default-features = false }

@@ -27,7 +27,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
 thiserror = "2"
-time = { version = "0.3", features = ["formatting"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
 ts-rs = { workspace = true, optional = true }
 unfalter-core = { path = "../unfalter-core" }
 

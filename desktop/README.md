@@ -6,14 +6,19 @@ Unfalter Desktop opens to a live local overview. Select a card or a sidebar item
 - **Battery** shows current charge and capacity health separately, with per-pack cycle counts, charging state, and design capacity when available.
 - **Performance** shows a foreground memory chart. Windows reports available physical memory. Linux reports memory pressure with a 10-second kernel averaging window. Sampling stops when you leave the view.
 - **Export HTML** saves the displayed scan as a self-contained system report. It preserves any existing destination file.
+- **History** saves the displayed Machine Check to the CLI's local store. Compare a current reading with a retained earlier snapshot and see the CPU baseline for the current operating context. Snapshot history uses the CLI's 48-hour retention. Calibrations and scheduled collection remain available through the CLI.
 
 In **Storage → Free up storage**, scan for temporary files and supported browser, desktop app, and package download caches. Review the estimated size and file count for each category. Select categories and confirm **Clean selected** in the system dialog. Unfalter permanently removes the eligible files from that scan and reports files and logical bytes removed, plus any files skipped. Related apps can recreate their caches. User documents, downloads, model libraries, and application profiles are outside the cleanup locations.
+
+The cleanup result shows the change in system drive free space when both measurements are available. This volume measurement can also reflect other apps' disk activity. In **Storage → Folder usage**, choose a local folder to see large immediate subfolders. Scan again to compare two complete scans. The comparison keeps the preceding scan for the selected folder in memory, excludes links and child mounts, and reports logical file sizes.
+
+**AI cleanup advice** is optional. Run a cleanup scan, then set the API format, base URL, model ID, and API key. OpenAI-compatible Chat Completions, Anthropic Messages, and the Gemini API are supported. Enter the provider base URL through its API-version prefix, such as `/v1`, with a model and key from that provider. Nonlocal endpoints require HTTPS. Loopback endpoints can use HTTP and omit the key. Unfalter sends eligible category names, IDs, file counts, and size totals only when you select **Analyze cleanup options**. The key stays in this view for the session and is sent to your configured endpoint. Advice is advisory text. File selection and cleanup require the existing confirmation.
 
 On Linux, if another app changes a cache entry during cleanup and prevents its restoration, Unfalter preserves the file and shows the recovery folder in Storage. The folder retains the file's original name. Recovery files stay outside future cleanup selections.
 
 In **Processes**, sort by resident RAM, search by app, PID, or executable path, and filter to review flags or eligible apps. Expand **Process details** to see the executable and parent PID when available. **End process** asks you to confirm a specific process, then rechecks its identity and eligibility. System and other protected processes stay view-only. Review flags identify background apps or unusual observed paths. A process can restart if its launcher remains active, and a stop request can discard unsaved work.
 
-Open **Startup & Background** to search startup and sign-in configuration. Windows reads supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Linux reads XDG autostart entries and enabled systemd user units visible to the current user. Expand **Source coverage** for partial or unavailable sources. Use **View running processes** for a live process list. On Windows, **Open Windows Startup Apps** opens the system settings. Linux inventory is read-only.
+Open **Startup & Background** to search startup and sign-in configuration. Windows reads supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. A direct executable match shows that the current account has a matching process running. The startup source remains configuration evidence. Linux reads XDG autostart entries and enabled systemd user units visible to the current user. Expand **Source coverage** for partial or unavailable sources. Use **View running processes** for a live process list. On Windows, **Open Windows Startup Apps** opens the system settings. Linux inventory is read-only.
 
 The opt-in Windows **Recovery Lab** preview adds **Disable task**, **Undo disable**, and **Check pending recovery** for the single disposable current-user logon task described in the recovery lab guide. Disable and Undo each open an owned Windows confirmation and verify the task before and after changing its enabled flag. The local journal retains a verified undo across restarts. Checking an interrupted change reads the task without toggling it. The standard installer shows the read-only startup inventory.
 
@@ -21,7 +26,7 @@ On Windows and Linux, open **Performance → Record slowdown → Record before**
 
 Completed recordings stay in memory while the dashboard is open, including when you use Storage or Processes between captures. Closing the dashboard ends the recording session. **Cancel recording** or leaving Performance discards only the active recording. **Clear recordings** resets the pair. **Start new comparison** replaces the pair when the new Before finishes.
 
-The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
+The main diagnostics work offline and run as a standard user. In **Battery**, start a foreground watch to see charge or discharge power in watts where the device exposes it. Leaving Battery stops sampling. The Windows SleepStudy report uses the system's Modern Standby support and requires administrator privileges for generation. Unfalter leaves elevation to the user and provides Windows instructions when needed. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
 
@@ -70,8 +75,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.6-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.6_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.7-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.7_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

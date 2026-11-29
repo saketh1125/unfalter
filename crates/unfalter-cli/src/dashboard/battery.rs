@@ -1,8 +1,135 @@
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use unfalter_core::baseline::PowerState;
 use unfalter_core::{BatteryReading, BatteryUnit, Quality};
 
 use crate::platform;
+
+mod sleepstudy;
+pub use sleepstudy::{SleepStudySave, save_sleepstudy, sleepstudy_availability};
+
+static POWER_PROBE_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// An on-demand reading of current battery power from the native driver.
+#[derive(Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct BatteryPowerSample {
+    pub batteries: Vec<BatteryPowerReading>,
+    pub source: &'static str,
+    pub coverage: &'static str,
+}
+
+/// Charging is positive, discharging is negative, and an unknown rate is `None`.
+#[derive(Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct BatteryPowerReading {
+    pub id: String,
+    pub watts: Option<f64>,
+}
+
+/// Read battery power for this instant, without keeping a history.
+pub fn sample_power() -> BatteryPowerSample {
+    let probe = super::start_probe(&POWER_PROBE_ACTIVE, read_power);
+    super::read_probe(probe, Instant::now() + Duration::from_secs(5)).unwrap_or(
+        BatteryPowerSample {
+            batteries: Vec::new(),
+            source: "probe_deadline",
+            coverage: "unavailable",
+        },
+    )
+}
+
+fn read_power() -> BatteryPowerSample {
+    let (source, readings) = platform::battery_power();
+    let mut batteries = Vec::new();
+    let mut error = false;
+    for (index, reading) in readings.into_iter().enumerate() {
+        match reading {
+            Ok(watts) => batteries.push(BatteryPowerReading {
+                id: format!("battery-{}", index + 1),
+                watts,
+            }),
+            Err(problem) if problem.quality != Quality::Absent => error = true,
+            Err(_) => {}
+        }
+    }
+    let has_rate = batteries.iter().any(|reading| reading.watts.is_some());
+    #[cfg(windows)]
+    if !has_rate
+        && let Some(system) = system_battery_power()
+        && (system.coverage != "absent" || batteries.is_empty())
+    {
+        return system;
+    }
+    let coverage = if batteries.is_empty() && !error {
+        "absent"
+    } else if !has_rate {
+        "unavailable"
+    } else if error || batteries.iter().any(|reading| reading.watts.is_none()) {
+        "partial"
+    } else {
+        "complete"
+    };
+    BatteryPowerSample {
+        batteries,
+        source,
+        coverage,
+    }
+}
+
+#[cfg(windows)]
+fn system_battery_power() -> Option<BatteryPowerSample> {
+    use std::ptr::{from_mut, null};
+
+    use windows_sys::Win32::System::Power::{
+        CallNtPowerInformation, SYSTEM_BATTERY_STATE, SystemBatteryState,
+    };
+
+    let mut state = SYSTEM_BATTERY_STATE::default();
+    // SAFETY: This read-only request takes no input and receives a writable fixed-size structure.
+    let result = unsafe {
+        CallNtPowerInformation(
+            SystemBatteryState,
+            null(),
+            0,
+            from_mut(&mut state).cast(),
+            size_of::<SYSTEM_BATTERY_STATE>() as u32,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    let source = "windows.system_battery_state";
+    if !state.BatteryPresent {
+        return Some(BatteryPowerSample {
+            batteries: Vec::new(),
+            source,
+            coverage: "absent",
+        });
+    }
+    let watts = windows_watts(
+        state.Rate as i32,
+        state.AcOnLine && !state.Charging && !state.Discharging,
+    )?;
+    Some(BatteryPowerSample {
+        batteries: vec![BatteryPowerReading {
+            id: "system-battery".into(),
+            watts: Some(watts),
+        }],
+        source,
+        coverage: "complete",
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_watts(rate: i32, idle_on_ac: bool) -> Option<f64> {
+    use windows_sys::Win32::System::Power::BATTERY_UNKNOWN_RATE;
+
+    (rate != BATTERY_UNKNOWN_RATE as i32 && (rate != 0 || idle_on_ac))
+        .then_some(f64::from(rate) / 1000.0)
+}
 
 /// Current battery readings and their availability on this machine.
 #[derive(Serialize)]

@@ -37,6 +37,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, 
 use windows_sys::core::GUID;
 
 use crate::dashboard::BatteryDetail;
+use crate::dashboard::battery::windows_watts;
 
 pub(super) const VOLUME_SOURCE: &str = "windows.get_disk_free_space_ex";
 pub(super) const BATTERY_SOURCE: &str = "windows.battery_class";
@@ -97,6 +98,24 @@ pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
 
 pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
     enumerate_batteries(read_battery_detail)
+}
+
+pub(super) fn battery_power() -> Vec<Probe<Option<f64>>> {
+    enumerate_batteries(|handle, tag| {
+        let info = query_battery_info(handle, tag)?;
+        if info.Capabilities & BATTERY_CAPACITY_RELATIVE != 0 {
+            return Ok(None);
+        }
+        Ok(power_watts(query_battery_status(handle, tag)?))
+    })
+}
+
+fn power_watts(status: BATTERY_STATUS) -> Option<f64> {
+    let active = status.PowerState & (BATTERY_CHARGING | BATTERY_DISCHARGING) != 0;
+    windows_watts(
+        status.Rate,
+        status.PowerState & BATTERY_POWER_ON_LINE != 0 && !active,
+    )
 }
 
 fn enumerate_batteries<T>(read: impl Fn(HANDLE, u32) -> Probe<T>) -> Vec<Probe<T>> {
@@ -241,15 +260,22 @@ fn query_battery_info(handle: HANDLE, tag: u32) -> Probe<BATTERY_INFORMATION> {
     Ok(info)
 }
 
-fn read_battery_detail(handle: HANDLE, tag: u32) -> Probe<BatteryDetail> {
+fn query_battery_status(handle: HANDLE, tag: u32) -> Probe<BATTERY_STATUS> {
     let mut status = BATTERY_STATUS::default();
     let request = BATTERY_WAIT_STATUS {
         BatteryTag: tag,
         ..BATTERY_WAIT_STATUS::default()
     };
     // SAFETY: The live battery handle is synchronous. This IOCTL writes a BATTERY_STATUS.
-    let has_status =
-        unsafe { query(handle, IOCTL_BATTERY_QUERY_STATUS, &request, &mut status) }.is_ok();
+    unsafe { query(handle, IOCTL_BATTERY_QUERY_STATUS, &request, &mut status) }
+        .map_err(|error| error.probe("could not read battery status"))?;
+    Ok(status)
+}
+
+fn read_battery_detail(handle: HANDLE, tag: u32) -> Probe<BatteryDetail> {
+    let status = query_battery_status(handle, tag);
+    let has_status = status.is_ok();
+    let status = status.unwrap_or_default();
     let info = match query_battery_info(handle, tag) {
         Ok(info) => Some(info),
         Err(_) if has_status => None,
@@ -595,6 +621,22 @@ fn filetime_u64(ft: FILETIME) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_power_preserves_direction_and_excludes_unknown_rates() {
+        let mut status = BATTERY_STATUS {
+            Rate: -8_250,
+            PowerState: BATTERY_DISCHARGING,
+            ..BATTERY_STATUS::default()
+        };
+        assert_eq!(power_watts(status), Some(-8.25));
+        status.Rate = windows_sys::Win32::System::Power::BATTERY_UNKNOWN_RATE as i32;
+        assert_eq!(power_watts(status), None);
+        status.Rate = 0;
+        assert_eq!(power_watts(status), None);
+        status.PowerState = BATTERY_POWER_ON_LINE;
+        assert_eq!(power_watts(status), Some(0.0));
+    }
 
     #[test]
     fn normalizes_the_capacity_pair_and_preserves_relative_units() {

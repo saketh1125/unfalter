@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
@@ -29,6 +30,7 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
     REG_EXPAND_SZ, REG_SAM_FLAGS, REG_SZ, RegCloseKey, RegEnumValueW, RegOpenKeyExW,
+    RegQueryValueExW,
 };
 use windows_sys::Win32::System::SystemInformation::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_IA64,
@@ -44,7 +46,7 @@ use super::{
     StartupCoverage, StartupCoverageStatus, StartupEntry, StartupEvidence, StartupSnapshot,
     StartupSource, StartupState,
 };
-use crate::dashboard::{read_probe, start_probe};
+use crate::dashboard::{processes::current_session_images, read_probe, start_probe};
 
 const DEADLINE: Duration = Duration::from_secs(4);
 const ENTRY_LIMIT: usize = 256;
@@ -70,9 +72,10 @@ static REGISTRY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static USER_FOLDER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static COMMON_FOLDER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SCHEDULED_TASKS_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PROCESS_IMAGES_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 struct SourceRead {
-    entries: Vec<StartupEntry>,
+    entries: Vec<(StartupEntry, Option<OsString>)>,
     coverage: StartupCoverage,
     id_counts: HashMap<u64, usize>,
 }
@@ -109,7 +112,13 @@ impl SourceRead {
         }
     }
 
-    fn add(&mut self, name: &str, identity: impl Hash, state: StartupState) {
+    fn add(
+        &mut self,
+        name: &str,
+        identity: impl Hash,
+        state: StartupState,
+        executable: Option<OsString>,
+    ) {
         if self.entries.len() == ENTRY_LIMIT {
             self.mark_partial(READ_LIMIT);
             return;
@@ -120,13 +129,16 @@ impl SourceRead {
         let count = self.id_counts.entry(hash).or_default();
         let id = format!("{:?}:{hash:016x}:{count}", self.coverage.source);
         *count += 1;
-        self.entries.push(StartupEntry {
-            id,
-            name: truncate_name(name),
-            source: self.coverage.source,
-            state,
-            evidence: StartupEvidence::ConfigurationOnly,
-        });
+        self.entries.push((
+            StartupEntry {
+                id,
+                name: truncate_name(name),
+                source: self.coverage.source,
+                state,
+                evidence: StartupEvidence::ConfigurationOnly,
+            },
+            executable,
+        ));
     }
 }
 
@@ -150,6 +162,7 @@ pub(super) fn read() -> StartupSnapshot {
         read_folder(StartupSource::StartupCommonFolder, &FOLDERID_CommonStartup)
     });
     let scheduled = start_probe(&SCHEDULED_TASKS_ACTIVE, read_scheduled_tasks);
+    let process_images = start_probe(&PROCESS_IMAGES_ACTIVE, current_session_images);
     let mut source_reads = read_probe(registry, deadline)
         .unwrap_or_else(|| {
             REGISTRY_SOURCES.map(|source| SourceRead::unavailable(source, READ_DEADLINE))
@@ -168,20 +181,41 @@ pub(super) fn read() -> StartupSnapshot {
         }),
     ]);
 
+    let (images, attribution) = match read_probe(process_images, deadline) {
+        Some(Ok((images, false))) => (images, StartupCoverageStatus::Available),
+        Some(Ok((images, true))) => (images, StartupCoverageStatus::Partial),
+        _ => (HashSet::new(), StartupCoverageStatus::Unavailable),
+    };
     let mut snapshot = StartupSnapshot {
         entries: Vec::new(),
         coverage: Vec::new(),
+        attribution,
     };
     for mut source in source_reads {
-        source.entries.sort_unstable_by(|left, right| {
+        source.entries.sort_unstable_by(|(left, _), (right, _)| {
             left.name
                 .cmp(&right.name)
                 .then_with(|| left.id.cmp(&right.id))
         });
-        snapshot.entries.extend(source.entries);
+        snapshot
+            .entries
+            .extend(source.entries.into_iter().map(|(mut entry, executable)| {
+                entry.evidence = executable_evidence(executable.as_deref(), &images);
+                entry
+            }));
         snapshot.coverage.push(source.coverage);
     }
     snapshot
+}
+
+fn executable_evidence(executable: Option<&OsStr>, images: &HashSet<OsString>) -> StartupEvidence {
+    // The full native spelling avoids conflating files in case-sensitive directories
+    // or touching a remote path to resolve aliases.
+    if executable.is_some_and(|path| images.contains(path)) {
+        StartupEvidence::RunningExecutableMatch
+    } else {
+        StartupEvidence::ConfigurationOnly
+    }
 }
 
 pub(super) fn open_startup_settings() -> io::Result<()> {
@@ -303,7 +337,8 @@ fn read_run_key(
                 } else {
                     &display_name
                 };
-                read.add(display_name, identity, StartupState::Configured);
+                let executable = read_run_executable(&key, identity);
+                read.add(display_name, identity, StartupState::Configured, executable);
             }
             ERROR_SUCCESS => (),
             ERROR_ACCESS_DENIED => {
@@ -317,6 +352,85 @@ fn read_run_key(
         }
     }
     read
+}
+
+fn read_run_executable(key: &RegistryKey, name: &[u16]) -> Option<OsString> {
+    let name: Vec<_> = name.iter().copied().chain([0]).collect();
+    let mut data = [0u16; 1024];
+    let mut bytes = size_of_val(&data) as u32;
+    let mut kind = 0;
+    // SAFETY: The registry key and NUL-terminated name are valid, and the data
+    // and length outputs point to the advertised writable storage.
+    let result = unsafe {
+        RegQueryValueExW(
+            key.0,
+            name.as_ptr(),
+            null(),
+            &mut kind,
+            data.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if result != ERROR_SUCCESS
+        || !matches!(kind, REG_SZ | REG_EXPAND_SZ)
+        || !bytes.is_multiple_of(2)
+    {
+        return None;
+    }
+    let command = data.get(..bytes as usize / 2)?.strip_suffix(&[0])?;
+    let command = String::from_utf16(command).ok()?;
+    run_executable(&command)
+}
+
+fn run_executable(command: &str) -> Option<OsString> {
+    let command = command.trim_matches([' ', '\t']);
+    if command.chars().any(|ch| ch.is_control() && ch != '\t') {
+        return None;
+    }
+    let executable = if let Some(quoted) = command.strip_prefix('"') {
+        let (path, rest) = quoted.split_once('"')?;
+        if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+            return None;
+        }
+        path
+    } else {
+        // An unquoted path with spaces is ambiguous in Windows command lines.
+        if command.contains([' ', '\t']) {
+            return None;
+        }
+        command
+    };
+    explicit_executable(executable)
+}
+
+fn explicit_executable(path: &str) -> Option<OsString> {
+    let (drive, tail) = path.split_at_checked(3)?;
+    let drive = drive.as_bytes();
+    if !drive[0].is_ascii_alphabetic()
+        || &drive[1..] != b":\\"
+        || tail.contains(['/', ':', '*', '?', '"', '<', '>', '|', '%'])
+        || tail.chars().any(char::is_control)
+        || tail
+            .split('\\')
+            .any(|part| part.is_empty() || part.ends_with(['.', ' ']))
+    {
+        return None;
+    }
+    let name = Path::new(path).file_stem()?.to_str()?;
+    let extension = Path::new(path).extension()?.to_str()?;
+    (extension.eq_ignore_ascii_case("exe")
+        && !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "cmd"
+                | "powershell"
+                | "pwsh"
+                | "wscript"
+                | "cscript"
+                | "rundll32"
+                | "regsvr32"
+                | "mshta"
+        ))
+    .then(|| OsString::from(path))
 }
 
 fn read_folder(source: StartupSource, id: &GUID) -> SourceRead {
@@ -346,9 +460,21 @@ fn read_folder(source: StartupSource, id: &GUID) -> SourceRead {
             read.mark_partial(READ_LIMIT);
             break;
         }
-        match entry.and_then(|entry| Ok((entry.file_name(), entry.file_type()?))) {
-            Ok((name, kind)) if !kind.is_dir() && !name.eq_ignore_ascii_case("desktop.ini") => {
-                read.add(&name.to_string_lossy(), &name, StartupState::Configured);
+        match entry.and_then(|entry| Ok((entry.path(), entry.file_name(), entry.file_type()?))) {
+            Ok((path, name, kind))
+                if !kind.is_dir() && !name.eq_ignore_ascii_case("desktop.ini") =>
+            {
+                let executable = if kind.is_file() {
+                    path.to_str().and_then(explicit_executable)
+                } else {
+                    None
+                };
+                read.add(
+                    &name.to_string_lossy(),
+                    &name,
+                    StartupState::Configured,
+                    executable,
+                );
             }
             Ok(_) => (),
             Err(_) => read.mark_partial("Windows could not read every Startup folder entry."),
@@ -576,7 +702,7 @@ fn read_task(task: &IRegisteredTask, read: &mut SourceRead) -> windows::core::Re
             };
             let identity = task.Path()?;
             let name = task.Name()?.to_string();
-            read.add(&name, &*identity, state);
+            read.add(&name, &*identity, state, None);
         }
         Ok(())
     }
@@ -587,13 +713,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn run_commands_keep_only_explicit_executable_paths() {
+        let path = r"C:\Program Files\Example\Example.exe";
+        assert_eq!(
+            run_executable(&format!(r#""{path}" --background"#)),
+            Some(OsString::from(path))
+        );
+        assert_eq!(
+            run_executable(r"D:\Example\Example.exe"),
+            Some(OsString::from(r"D:\Example\Example.exe"))
+        );
+        for command in [
+            r"C:\Program Files\Example\Example.exe --background",
+            r"C:\Example.exe --background",
+            r#""C:\Example.exe"argument"#,
+            r#""%LOCALAPPDATA%\Example.exe""#,
+            r"Example.exe",
+            r"C:Example.exe",
+            r"\\server\share\Example.exe",
+            r"C:\Apps\..\Example.exe",
+            r"C:\Windows\System32\cmd.exe",
+            r"C:\Startup\Example.lnk",
+        ] {
+            assert_eq!(run_executable(command), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn executable_matching_uses_full_native_spelling() {
+        let images = HashSet::from([OsString::from(r"C:\Apps\Example.exe")]);
+        for path in [r"C:\Other\Example.exe", r"C:\Apps\example.exe"] {
+            let executable = explicit_executable(path).unwrap();
+            assert_eq!(
+                executable_evidence(Some(&executable), &images),
+                StartupEvidence::ConfigurationOnly
+            );
+        }
+        assert_eq!(
+            executable_evidence(
+                explicit_executable(r"C:\Apps\Example.exe").as_deref(),
+                &images
+            ),
+            StartupEvidence::RunningExecutableMatch
+        );
+        assert_eq!(
+            executable_evidence(None, &images),
+            StartupEvidence::ConfigurationOnly
+        );
+    }
+
+    #[test]
     fn long_unicode_names_are_bounded_and_keep_distinct_row_ids() {
         let mut source = SourceRead::available(StartupSource::RegistryUserRun);
         let prefix = "😀".repeat(NAME_LIMIT);
         for label in [format!("{prefix} one"), format!("{prefix} two")] {
-            source.add(&label, &label, StartupState::Configured);
+            source.add(&label, &label, StartupState::Configured, None);
         }
-        let [first, second] = source.entries.as_slice() else {
+        let [(first, _), (second, _)] = source.entries.as_slice() else {
             panic!("expected two configured entries");
         };
         assert_eq!(first.name, second.name);
@@ -615,18 +791,22 @@ mod tests {
         for coverage in &snapshot.coverage {
             eprintln!("{:?} {:?}", coverage.source, coverage.status);
         }
+        let running_matches = snapshot
+            .entries
+            .iter()
+            .filter(|entry| entry.evidence == StartupEvidence::RunningExecutableMatch)
+            .count();
+        eprintln!(
+            "Process evidence {:?}, {running_matches} configured matches",
+            snapshot.attribution
+        );
         assert!(
             snapshot
                 .coverage
                 .iter()
                 .any(|source| source.status == StartupCoverageStatus::Available)
         );
-        assert!(
-            snapshot
-                .entries
-                .iter()
-                .all(|entry| entry.evidence == StartupEvidence::ConfigurationOnly)
-        );
+        assert_ne!(snapshot.attribution, StartupCoverageStatus::Unsupported);
         Ok(())
     }
 }

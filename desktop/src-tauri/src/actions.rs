@@ -22,6 +22,20 @@ struct CleanupSlot {
     current: Option<(Instant, CleanupPlan)>,
 }
 
+impl CleanupState {
+    pub(super) fn advice_preview(&self, scan_id: u32) -> Result<CleanupPreview, &'static str> {
+        let slot = self
+            .0
+            .try_lock()
+            .map_err(|_| "A cleanup operation is already running.")?;
+        slot.current
+            .as_ref()
+            .filter(|(expires, _)| scan_id == slot.sequence && Instant::now() < *expires)
+            .map(|(_, plan)| plan.display().clone())
+            .ok_or(SCAN_AGAIN)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ProcessAction(Mutex<()>);
 

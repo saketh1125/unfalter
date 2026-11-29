@@ -5,6 +5,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
+pub mod folder_usage;
 #[cfg(target_os = "linux")]
 #[path = "cleanup/linux.rs"]
 mod platform;
@@ -50,6 +51,14 @@ pub struct CleanupOutcome {
     pub files_removed: u64,
     pub files_skipped: u64,
     pub recovery_paths: Vec<String>,
+    pub system_free_before_bytes: Option<u64>,
+    pub system_free_after_bytes: Option<u64>,
+}
+
+fn system_free_bytes() -> Option<u64> {
+    let volume = crate::platform::system_volume().ok()?;
+    (volume.capacity_bytes > 0 && volume.available_bytes <= volume.capacity_bytes)
+        .then_some(volume.available_bytes)
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -431,7 +440,10 @@ fn apply_from(plan: CleanupPlan, groups: &[String], home: &Path) -> io::Result<C
     }
     let anchor = platform::Directory::anchor(home)?;
     let deadline = Instant::now() + APPLY_LIMIT;
-    let mut outcome = CleanupOutcome::default();
+    let mut outcome = CleanupOutcome {
+        system_free_before_bytes: system_free_bytes(),
+        ..CleanupOutcome::default()
+    };
     for candidate in plan.candidates {
         if !groups.contains(&plan.preview.groups[candidate.group].id) {
             continue;
@@ -471,6 +483,7 @@ fn apply_from(plan: CleanupPlan, groups: &[String], home: &Path) -> io::Result<C
             outcome.files_skipped += 1;
         }
     }
+    outcome.system_free_after_bytes = system_free_bytes();
     Ok(outcome)
 }
 

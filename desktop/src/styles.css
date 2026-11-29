@@ -73,6 +73,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 main { width: min(100%, 81rem); padding: 2rem clamp(1.1rem, 3vw, 2.7rem) 3rem; }
 
 .sidebar-footer .sidebar-monitor { width: 100%; font-size: .75rem; }
+.cleanup-advice > summary { cursor: pointer; font-weight: 650; }
+.cleanup-advice p { margin: .55rem 0; }
+.advice-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; margin: .65rem 0; }
+.advice-fields label { display: grid; gap: .3rem; }
+.advice-fields input, .advice-fields select { min-width: 0; padding: .45rem; color: var(--text); background: var(--app); border: 1px solid var(--line); border-radius: .3rem; }
+.ai-advice-results { display: grid; gap: .5rem; padding-left: 1.3rem; overflow-wrap: anywhere; }
 .page-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .95rem 1.25rem; }
 h1 { font-size: clamp(1.8rem, 4vw, 2.55rem); line-height: 1.06; letter-spacing: -.04em; font-weight: 670; }
 .page-header p, .panel-header p { margin-top: .44rem; color: var(--muted); line-height: 1.45; font-size: .88rem; }

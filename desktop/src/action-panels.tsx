@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState } from 'react';
 import type { CleanupOutcome, CleanupPreview, ProcessEntry, ProcessSnapshot } from './contracts';
+import { CleanupAdvicePanel } from './cleanup-advice-panel';
 import { formatBytes } from './display';
 
 type CleanupScan = { id: number; preview: CleanupPreview };
@@ -58,7 +59,11 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
       setSelection([]);
       setRecoveryPaths((previous) => [...new Set([...previous, ...result.recovery_paths])]);
       const skipped = result.files_skipped > 0 ? ` ${integer.format(result.files_skipped)} skipped.` : '';
-      setStatus(`Removed ${integer.format(result.files_removed)} files totaling ${formatBytes(result.bytes_removed)}.${skipped}`);
+      const before = result.system_free_before_bytes;
+      const after = result.system_free_after_bytes;
+      const freeSpace = before != null && after != null
+        ? ` System drive free space went from ${formatBytes(before)} to ${formatBytes(after)} (${after < before ? '−' : '+'}${formatBytes(Math.abs(after - before))} observed).` : '';
+      setStatus(`Removed ${integer.format(result.files_removed)} files totaling ${formatBytes(result.bytes_removed)}.${skipped}${freeSpace}`);
       if (result.files_removed > 0) onCleaned();
     } catch (failure) {
       setError(message(failure, 'Unfalter could not clean the selected files. Scan again.'));
@@ -100,6 +105,7 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
           <p>Close related apps first. Cleanup permanently deletes eligible files that are at least 24 hours old.</p>
         </div>
       </>}
+      <CleanupAdvicePanel scanId={scan?.id} groups={available} disabled={!!pending} />
       {status && <p className="action-note" role="status">{status}</p>}
       {error && <p className="action-note" role="alert">{error}</p>}
       {recoveryPaths.length > 0 && (
