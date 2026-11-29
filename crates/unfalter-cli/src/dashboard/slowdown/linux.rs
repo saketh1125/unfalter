@@ -109,13 +109,12 @@ struct Snapshot {
 
 impl Snapshot {
     fn read(deadline: Instant, cancel: &AtomicBool) -> Self {
+        let cpu = read_cpu_times();
         Self {
             at: Instant::now(),
-            cpu: read_cpu_times(),
+            cpu,
             available: read_text("/proc/meminfo", 65_536).and_then(|text| mem_available(&text)),
-            swap_pages_in: TimedCounter::read("/proc/vmstat", 65_536, |text| {
-                named_field(text, "pswpin")?.next()?.parse().ok()
-            }),
+            swap_pages_in: TimedCounter::read("/proc/vmstat", 65_536, swap_pages_in),
             memory_pressure: TimedCounter::read("/proc/pressure/memory", SMALL_READ, psi_total),
             io_pressure: TimedCounter::read("/proc/pressure/io", SMALL_READ, psi_total),
             disks: read_disk_times(Path::new("/sys/block"), deadline, cancel),
@@ -222,7 +221,10 @@ fn read_cpu_times() -> Option<CpuTimes> {
     let file = File::open("/proc/stat").ok()?.take(SMALL_READ + 1);
     let mut first = String::new();
     BufReader::new(file).read_line(&mut first).ok()?;
-    (first.len() as u64 <= SMALL_READ).then(|| parse_cpu_times(&first))?
+    if first.len() as u64 > SMALL_READ {
+        return None;
+    }
+    parse_cpu_times(&first)
 }
 
 fn parse_cpu_times(line: &str) -> Option<CpuTimes> {
@@ -247,7 +249,14 @@ fn named_field<'a>(text: &'a str, name: &str) -> Option<impl Iterator<Item = &'a
 fn mem_available(text: &str) -> Option<u64> {
     let mut fields = named_field(text, "MemAvailable:")?;
     let size = fields.next()?.parse::<u64>().ok()?;
-    (fields.next()? == "kB").then(|| size.checked_mul(1024))?
+    if fields.next()? != "kB" {
+        return None;
+    }
+    size.checked_mul(1024)
+}
+
+fn swap_pages_in(text: &str) -> Option<u64> {
+    named_field(text, "pswpin")?.next()?.parse().ok()
 }
 
 fn psi_total(text: &str) -> Option<u64> {
@@ -492,14 +501,18 @@ mod tests {
     #[test]
     fn swap_rate_uses_counter_delta_and_actual_interval() {
         let at = Instant::now();
-        let old = Some(TimedCounter { value: 100, at });
+        let old = Some(TimedCounter {
+            value: swap_pages_in("pgpgin 999\npswpin 100\npswpout 5100").unwrap(),
+            at,
+        });
         let new = Some(TimedCounter {
-            value: 112,
+            value: swap_pages_in("pgpgin 6000\npswpin 112\npswpout 9100").unwrap(),
             at: at + Duration::from_millis(1500),
         });
         assert_eq!(counter_rate(old, new), Some(8.0));
         assert_eq!(counter_rate(new, old), None);
         assert_eq!(counter_rate(old, None), None);
+        assert_eq!(swap_pages_in("pgpgin 6000\npswpout 9100"), None);
     }
 
     #[test]
