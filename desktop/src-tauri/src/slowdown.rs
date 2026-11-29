@@ -12,6 +12,17 @@ pub(super) struct CaptureState {
     active: Mutex<Option<(u32, Arc<AtomicBool>)>>,
 }
 
+#[cfg(windows)]
+impl CaptureState {
+    pub(super) fn cancel_active(&self) {
+        if let Ok(active) = self.active.lock()
+            && let Some((_, cancel)) = active.as_ref()
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(super) enum CaptureResult {

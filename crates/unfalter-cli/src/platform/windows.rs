@@ -49,7 +49,7 @@ const GUID_MIN_POWER_SAVINGS: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a
 const MAX_PATH_UNITS: usize = 32_768;
 const MAX_BATTERY_INTERFACES: usize = 128;
 
-pub(super) fn volume() -> Probe<VolumeReading> {
+pub(crate) fn volume() -> Probe<VolumeReading> {
     let mut directory = vec![0u16; MAX_PATH_UNITS];
     // SAFETY: the buffer has the given writable length in UTF-16 code units.
     let length =

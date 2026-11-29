@@ -3,7 +3,6 @@ use std::io::{self, Write};
 use ts_rs::{Config, TS};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
-use unfalter_cli::dashboard::quick_view::QuickActivity;
 use unfalter_cli::dashboard::slowdown::{
     SlowdownCapture, SlowdownMetric, SlowdownMetricId, SlowdownPower, SlowdownProcess,
     SlowdownProcessPeak, SlowdownSample, SlowdownSummary,
@@ -39,7 +38,6 @@ fn main() -> io::Result<()> {
         BatterySnapshot::decl(&config),
         StorageMaintenance::decl(&config),
         DashboardSnapshot::decl(&config),
-        QuickActivity::decl(&config),
         CleanupGroup::decl(&config),
         CleanupPreview::decl(&config),
         CleanupOutcome::decl(&config),

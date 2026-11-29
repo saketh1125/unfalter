@@ -2,6 +2,7 @@ mod battery;
 pub mod cleanup;
 mod maintenance;
 pub mod processes;
+#[cfg(windows)]
 pub mod quick_view;
 pub mod slowdown;
 pub mod startup;

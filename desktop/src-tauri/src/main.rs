@@ -125,15 +125,17 @@ fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default();
     #[cfg(all(windows, not(feature = "recovery-lab")))]
     let app = app.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-        let _ = tray::show_dashboard(app);
+        tray::show_dashboard(app);
     }));
     #[cfg(windows)]
     let app = app.setup(|app| {
-        if let Some(window) = app.get_webview_window("main") {
-            set_caption_colors(&window);
-            if let Err(error) = tray::install(app.handle(), &window) {
-                eprintln!("Unfalter could not create its notification-area icon: {error}");
-            }
+        if let Some(window) = app.get_webview_window("main")
+            && let Ok(handle) = window.hwnd()
+        {
+            set_caption_colors(handle.0);
+        }
+        if let Err(error) = tray::install(app.handle()) {
+            eprintln!("Unfalter could not create its notification-area icon: {error}");
         }
         Ok(())
     });
@@ -160,28 +162,22 @@ fn main() -> tauri::Result<()> {
             startup_recovery::undo_startup_entry,
             startup_recovery::reconcile_startup_entry,
             #[cfg(windows)]
-            tray::read_tray_snapshot,
-            #[cfg(windows)]
-            tray::read_tray_activity,
-            #[cfg(windows)]
-            tray::open_tray_dashboard,
-            #[cfg(windows)]
-            tray::dismiss_tray_panel,
-            #[cfg(windows)]
             tray::open_system_monitor
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|_app, _event| {
+            #[cfg(windows)]
+            tray::handle_run_event(_app, _event);
+        });
+    Ok(())
 }
 
 #[cfg(windows)]
-fn set_caption_colors(window: &WebviewWindow) {
+fn set_caption_colors(handle: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::Graphics::Dwm::{
         DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute,
     };
 
-    let Ok(handle) = window.hwnd() else {
-        return;
-    };
     for (attribute, color) in [
         (DWMWA_CAPTION_COLOR, 0x0018_1818u32),
         (DWMWA_BORDER_COLOR, 0x0030_3030),
@@ -190,7 +186,7 @@ fn set_caption_colors(window: &WebviewWindow) {
         // SAFETY: the window is live and each color attribute points to one COLORREF.
         unsafe {
             DwmSetWindowAttribute(
-                handle.0,
+                handle,
                 attribute as u32,
                 std::ptr::from_ref(&color).cast(),
                 size_of::<u32>() as u32,

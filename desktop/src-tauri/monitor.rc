@@ -1,0 +1,22 @@
+#include <windows.h>
+
+900 DIALOGEX 0, 0, 158, 111
+STYLE DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_TOOLWINDOW
+CAPTION "Unfalter monitor"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "CPU",     -1, 9,  7, 45, 10
+    RTEXT "Reading...", 101, 55,  7, 94, 10
+    LTEXT "GPU",     -1, 9, 20, 45, 10
+    RTEXT "Reading...", 102, 55, 20, 94, 10
+    LTEXT "RAM",     -1, 9, 33, 45, 10
+    RTEXT "Reading...", 103, 55, 33, 94, 10
+    LTEXT "Disk free", -1, 9, 46, 45, 10
+    RTEXT "Reading...", 104, 55, 46, 94, 10
+    LTEXT "Battery", -1, 9, 59, 45, 10
+    RTEXT "Reading...", 105, 55, 59, 94, 10
+    LTEXT "Uptime",  -1, 9, 72, 45, 10
+    RTEXT "Reading...", 106, 55, 72, 94, 10
+    DEFPUSHBUTTON "Open dashboard", IDOK, 9, 88, 140, 15
+END

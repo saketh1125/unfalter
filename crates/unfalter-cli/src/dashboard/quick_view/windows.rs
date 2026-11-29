@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::ptr::{null, null_mut};
-use std::{slice, thread, time::Duration};
+use std::slice;
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Performance::{
@@ -10,65 +10,91 @@ use windows_sys::Win32::System::Performance::{
     PdhGetFormattedCounterValue, PdhOpenQueryW,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-use windows_sys::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
 
 use super::QuickActivity;
-use crate::{platform::windows_power_status, watch::physical_memory};
+use crate::{
+    platform::{windows_power_status, windows_volume},
+    watch::physical_memory,
+};
 
 const GPU_BUFFER_LIMIT: u32 = 1024 * 1024;
 
-/// Sample the current machine without changing its settings or persisting a reading.
-pub fn sample_activity() -> QuickActivity {
-    let (cpu_percent, gpu_percent) = load_percentages().unwrap_or_default();
-    let memory = physical_memory().ok();
-    let power = windows_power_status();
-    let battery_present = power.and_then(|status| match status.BatteryFlag {
-        128 => Some(false),
-        255 => None,
-        _ => Some(true),
-    });
-    // SAFETY: Neither function dereferences a pointer. The group selector is documented.
-    let (processors, uptime) = unsafe {
-        (
-            GetActiveProcessorCount(ALL_PROCESSOR_GROUPS),
-            GetTickCount64(),
-        )
-    };
-    QuickActivity {
-        cpu_percent,
-        gpu_percent,
-        memory_available_bytes: memory.map(|(_, available)| available),
-        memory_total_bytes: memory.map(|(total, _)| total),
-        battery_percent: power
-            .map(|status| status.BatteryLifePercent)
-            .filter(|&value| value <= 100 && battery_present != Some(false)),
-        battery_present,
-        power_source: power.and_then(|status| match status.ACLineStatus {
-            1 => Some("ac"),
-            0 => Some("battery"),
-            _ => None,
-        }),
-        logical_processors: (processors > 0).then_some(processors),
-        uptime_seconds: uptime / 1000,
+/// Keeps one native counter query open for the lifetime of a visible panel.
+pub struct ActivitySampler(Option<Counters>);
+
+impl Default for ActivitySampler {
+    fn default() -> Self {
+        Self(Counters::open())
     }
 }
 
-fn load_percentages() -> Option<(Option<f64>, Option<f64>)> {
-    let mut handle = null_mut();
-    // SAFETY: A null data source selects local real-time data and handle is writable.
-    if unsafe { PdhOpenQueryW(null(), 0, &mut handle) } != ERROR_SUCCESS {
-        return None;
+impl ActivitySampler {
+    /// Read passive system counters. CPU and GPU describe the interval since the preceding read.
+    pub fn sample(&self) -> QuickActivity {
+        let (cpu_percent, gpu_percent) = self
+            .0
+            .as_ref()
+            .and_then(Counters::percentages)
+            .unwrap_or_default();
+        let memory = physical_memory().ok();
+        let power = windows_power_status();
+        let battery_present = power.and_then(|status| match status.BatteryFlag {
+            128 => Some(false),
+            255 => None,
+            _ => Some(true),
+        });
+        // SAFETY: The system uptime call has no pointer arguments.
+        let uptime = unsafe { GetTickCount64() };
+        QuickActivity {
+            cpu_percent,
+            gpu_percent,
+            memory_available_bytes: memory.map(|(_, available)| available),
+            memory_total_bytes: memory.map(|(total, _)| total),
+            volume_free_bytes: windows_volume().ok().and_then(|volume| {
+                (volume.capacity_bytes > 0 && volume.available_bytes <= volume.capacity_bytes)
+                    .then_some(volume.available_bytes)
+            }),
+            battery_percent: power
+                .map(|status| status.BatteryLifePercent)
+                .filter(|&value| value <= 100 && battery_present != Some(false)),
+            battery_present,
+            power_source: power.and_then(|status| match status.ACLineStatus {
+                1 => Some("ac"),
+                0 => Some("battery"),
+                _ => None,
+            }),
+            uptime_seconds: uptime / 1000,
+        }
     }
-    let query = Query(handle);
-    let cpu = query.add(r"\Processor Information(_Total)\% Processor Time");
-    let gpu = query.add(r"\GPU Engine(*)\Utilization Percentage");
-    if cpu.is_none() && gpu.is_none() {
-        return None;
+}
+
+struct Counters {
+    query: Query,
+    cpu: Option<PDH_HCOUNTER>,
+    gpu: Option<PDH_HCOUNTER>,
+}
+
+impl Counters {
+    fn open() -> Option<Self> {
+        let mut handle = null_mut();
+        // SAFETY: A null data source selects real-time data and handle is writable.
+        if unsafe { PdhOpenQueryW(null(), 0, &mut handle) } != ERROR_SUCCESS {
+            return None;
+        }
+        let query = Query(handle);
+        let cpu = query.add(r"\Processor Information(_Total)\% Processor Time");
+        let gpu = query.add(r"\GPU Engine(*)\Utilization Percentage");
+        if cpu.is_none() && gpu.is_none() {
+            return None;
+        }
+        query.collect()?;
+        Some(Self { query, cpu, gpu })
     }
-    query.collect()?;
-    thread::sleep(Duration::from_millis(350));
-    query.collect()?;
-    Some((cpu.and_then(cpu_load), gpu.and_then(gpu_load)))
+
+    fn percentages(&self) -> Option<(Option<f64>, Option<f64>)> {
+        self.query.collect()?;
+        Some((self.cpu.and_then(cpu_load), self.gpu.and_then(gpu_load)))
+    }
 }
 
 struct Query(PDH_HQUERY);
@@ -194,8 +220,7 @@ mod tests {
 
     #[test]
     fn native_quick_view_reports_physical_memory_and_system_counters() {
-        let reading = sample_activity();
-        assert!(reading.logical_processors.is_some_and(|count| count > 0));
+        let reading = ActivitySampler::default().sample();
         assert!(
             reading
                 .memory_total_bytes

@@ -19,7 +19,7 @@ The opt-in Windows **Recovery Lab** preview adds **Disable task**, **Undo disabl
 
 On Windows and Linux, open **Performance → Record slowdown → Record before** and reproduce the slowdown. Make one change, then select **Record after** and repeat the same activity on the same power source. Each capture takes about 30 seconds. Both platforms compare available CPU, RAM, disk latency, and observed process peaks. Windows also reports memory commit and pages read from disk. Linux shows memory and I/O stall time for each interval and pages swapped in. Select **Before timeline** or **After timeline** to inspect individual intervals. Missing readings stay unavailable. Deltas require at least two valid readings per metric on each side, matching known power sources, and capture lengths within five seconds. Treat differences as observations from the two recordings.
 
-Completed recordings stay in memory while the app is open, including when you use Storage or Processes between captures. **Cancel recording** or leaving Performance discards only the active recording. **Clear recordings** resets the pair. **Start new comparison** replaces the pair when the new Before finishes.
+Completed recordings stay in memory while the dashboard is open, including when you use Storage or Processes between captures. Closing the dashboard ends the recording session. **Cancel recording** or leaving Performance discards only the active recording. **Clear recordings** resets the pair. **Start new comparison** replaces the pair when the new Before finishes.
 
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
@@ -27,9 +27,9 @@ The dashboard bundles the Latin Roboto Mono variable font for offline use. Other
 
 ## Windows taskbar monitor
 
-Click the Unfalter icon near the clock to open the compact **System monitor**. Windows may put the icon under **Show hidden icons**. You can also open the panel from the dashboard sidebar. The panel shows live CPU, the busiest reported GPU engine, physical RAM, battery charge and power source, and system uptime. It scans storage free space, drive health, and battery health when opened. Missing hardware readings are marked unavailable. Click the icon again, press Escape, or use the panel's close button to dismiss it. Live sampling runs only while the panel is open.
+Click the Unfalter icon near the clock to open the native **System monitor**. Windows may put the icon under **Show hidden icons**. You can also open the panel from the dashboard sidebar. It shows CPU activity, the busiest reported GPU engine, physical RAM usage, system drive free space, battery charge, and uptime. It updates every four seconds while open and marks missing readings unavailable. Click the icon again, press Escape, or close the panel to stop sampling. Drive and battery health details are in the dashboard.
 
-**Open dashboard** returns to the full app. Closing the dashboard keeps Unfalter in the notification area. Right-click the icon and choose **Quit Unfalter** to exit completely. Unfalter does not register itself to start with Windows.
+**Open dashboard** returns to the full app. Closing the dashboard releases its WebView2 window and keeps the tray icon available. Right-click the icon and choose **Quit Unfalter** to exit completely. Unfalter does not register itself to start with Windows.
 
 ## Build the Windows MSI
 
@@ -70,8 +70,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.5-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.5_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.6-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.6_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

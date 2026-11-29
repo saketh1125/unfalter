@@ -1,11 +1,9 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
 import { SlowdownPanel, type SlowdownRecordings, type SlowdownRecordingState } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
-import { TrayPanel } from './tray-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
 import { displayHealth, formatBytes as bytes, formatPercent as rate, friendly, getVolume } from './display';
 import icon from '../src-tauri/icons/icon.png';
@@ -280,12 +278,6 @@ function Performance({ initial, platform, openProcesses, recordings, setRecordin
     return () => { cancelled = true; clearTimeout(timer); };
   }, [running]);
 
-  useEffect(() => {
-    if (platform !== 'windows' || !running) return;
-    const listener = getCurrentWindow().listen('dashboard-hidden', () => setRunning(false));
-    return () => { void listener.then((unlisten) => unlisten()).catch(() => {}); };
-  }, [platform, running]);
-
   return (
     <>
       <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} recordings={recordings} setRecordings={setRecordings} />
@@ -396,4 +388,4 @@ function App() {
 }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(isTauri() && getCurrentWindow().label === 'tray-panel' ? <TrayPanel /> : <App />);
+if (root) createRoot(root).render(<App />);

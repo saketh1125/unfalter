@@ -13,7 +13,6 @@ export type BatteryDetail = { id: string, charge_percent: number | null, health_
 export type BatterySnapshot = { batteries: Array<BatteryDetail>, power_source: string, source: string, coverage: string, };
 export type StorageMaintenance = { platform: string, utility_available: boolean, trim_schedule: string | null, };
 export type DashboardSnapshot = { check: MachineCheck, storage: StorageSnapshot, battery: BatterySnapshot, memory: Observation, maintenance: StorageMaintenance, };
-export type QuickActivity = { cpu_percent: number | null, gpu_percent: number | null, memory_available_bytes: number | null, memory_total_bytes: number | null, battery_percent: number | null, battery_present: boolean | null, power_source: string | null, logical_processors: number | null, uptime_seconds: number, };
 export type CleanupGroup = { id: string, label: string, description: string, observed_bytes: number, observed_files: number, bytes: number, files: number, };
 export type CleanupPreview = { groups: Array<CleanupGroup>, truncated: boolean, recovery_paths: Array<string>, };
 export type CleanupOutcome = { bytes_removed: number, files_removed: number, files_skipped: number, recovery_paths: Array<string>, };

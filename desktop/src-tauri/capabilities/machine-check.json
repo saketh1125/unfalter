@@ -3,7 +3,6 @@
   "description": "Read local diagnostics and request confirmed desktop actions.",
   "windows": ["main"],
   "permissions": [
-    "core:event:allow-listen", "core:event:allow-unlisten",
     "allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility",
     "allow-scan-storage-cleanup", "allow-clean-storage", "allow-read-processes", "allow-end-process",
     "allow-read-startup", "allow-open-startup-settings",

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Unfalter",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "identifier": "io.github.saketh1125.unfalter",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [{ "label": "main", "title": "Unfalter", "width": 1150, "height": 800, "minWidth": 480, "minHeight": 520, "theme": "Dark" }],
     "security": {
-      "capabilities": ["machine-check", "windows-tray"],
+      "capabilities": ["machine-check"],
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },

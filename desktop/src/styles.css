@@ -72,44 +72,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 main { width: min(100%, 81rem); padding: 2rem clamp(1.1rem, 3vw, 2.7rem) 3rem; }
 
-body:has(.tray-panel) { min-width: 0; }
-.tray-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  padding: .85rem;
-  gap: .7rem;
-  border: 1px solid var(--strong-line);
-}
-.tray-header { display: flex; align-items: center; gap: .55rem; }
-.tray-header h1 { flex: 1; font-size: .96rem; }
-.tray-header .icon-button {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  min-height: 0;
-  padding: 0;
-  place-content: center;
-  font-size: 1.1rem;
-}
-.tray-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
-.tray-reading {
-  display: grid;
-  align-content: start;
-  gap: .2rem;
-  padding: .6rem;
-  min-height: 6.15rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: .45rem;
-  overflow-wrap: anywhere;
-}
-.tray-reading h2 { font-size: .73rem; color: var(--muted); font-weight: 550; }
-.tray-reading strong { font-size: 1.08rem; font-variant-numeric: tabular-nums; }
-.tray-reading p, .tray-error { color: var(--muted); font-size: .7rem; line-height: 1.35; }
-.tray-reading .meter { margin: .1rem 0; }
-.tray-footer { margin-top: auto; }
-.tray-footer .button { width: 100%; justify-content: center; }
 .sidebar-footer .sidebar-monitor { width: 100%; font-size: .75rem; }
 .page-header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .95rem 1.25rem; }
 h1 { font-size: clamp(1.8rem, 4vw, 2.55rem); line-height: 1.06; letter-spacing: -.04em; font-weight: 670; }
