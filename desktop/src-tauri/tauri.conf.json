@@ -24,10 +24,6 @@
     "licenseFile": "../../LICENSE",
     "resources": { "../licenses/Roboto-Mono-OFL.txt": "licenses/Roboto-Mono-OFL.txt" },
     "useLocalToolsDir": true,
-    "linux": {
-      "deb": { "depends": ["libssl3 | libssl3t64"] },
-      "rpm": { "depends": ["libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)"] }
-    },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
     }

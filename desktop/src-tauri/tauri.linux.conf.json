@@ -4,11 +4,11 @@
     "category": "Utility",
     "linux": {
       "deb": {
-        "depends": ["xdg-desktop-portal", "zenity"],
+        "depends": ["xdg-desktop-portal", "zenity", "libssl3 | libssl3t64"],
         "files": { "/usr/share/doc/unfalter-desktop/LICENSE": "../../LICENSE" }
       },
       "rpm": {
-        "depends": ["xdg-desktop-portal", "zenity"],
+        "depends": ["xdg-desktop-portal", "zenity", "libssl.so.3()(64bit)", "libcrypto.so.3()(64bit)"],
         "files": { "/usr/share/licenses/unfalter-desktop/LICENSE": "../../LICENSE" }
       }
     }
