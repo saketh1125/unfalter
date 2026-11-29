@@ -15,7 +15,7 @@ mod fixtures;
 mod history;
 mod platform;
 #[cfg(feature = "recovery-lab")]
-mod recovery;
+pub mod recovery;
 mod report;
 mod scheduler;
 mod store;

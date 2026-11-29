@@ -42,13 +42,28 @@ pub(super) struct Journal {
 }
 
 pub(super) fn status(owner: &str) -> Result<&'static str, Error> {
-    let Some(directory) = super::private::existing_directory(owner)? else {
+    let Some(db) = read_only(owner)? else {
         return Ok("absent");
+    };
+    Ok(if needs_reconciliation(&db, owner)? {
+        "reconciliation_required"
+    } else {
+        "ready"
+    })
+}
+
+pub(super) fn read_only(owner: &str) -> Result<Option<Connection>, Error> {
+    let Some(directory) = super::private::existing_directory(owner)? else {
+        return Ok(None);
     };
     let path = directory.join("recovery.sqlite3");
     verify_db_files(&path, owner)?;
+    open_read_only(&path)
+}
+
+fn open_read_only(path: &Path) -> Result<Option<Connection>, Error> {
     if !path.try_exists()? {
-        return Ok("absent");
+        return Ok(None);
     }
     let db = Connection::open_with_flags(
         path,
@@ -60,17 +75,44 @@ pub(super) fn status(owner: &str) -> Result<&'static str, Error> {
     if version != 1 {
         return Err(Error::InvalidJournal);
     }
-    let pending: bool = db.query_row(
+    Ok(Some(db))
+}
+
+pub(super) fn needs_reconciliation(db: &Connection, owner: &str) -> Result<bool, Error> {
+    Ok(db.query_row(
         "SELECT EXISTS (SELECT 1 FROM operations WHERE requester=?1
          AND status IN ('prepared', 'manual'))",
         [owner],
         |row| row.get(0),
-    )?;
-    Ok(if pending {
-        "reconciliation_required"
-    } else {
-        "ready"
-    })
+    )?)
+}
+
+pub(super) fn latest_undo(
+    db: &Connection,
+    owner: &str,
+    live: &TaskState,
+) -> Result<Option<String>, Error> {
+    if live.enabled {
+        return Ok(None);
+    }
+    let last: Option<(String, Option<String>)> = db
+        .query_row(
+            "SELECT o.id, o.undo_for FROM operations o
+             JOIN readbacks r ON r.operation_id=o.id AND r.status='verified'
+             WHERE o.requester=?1 AND o.target=?2 AND o.status='verified'
+             ORDER BY r.sequence DESC LIMIT 1",
+            params![owner, live.identity.path],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((id, None)) = last else {
+        return Ok(None);
+    };
+    Ok((undo_source(db, &id, owner)? == *live).then_some(id))
+}
+
+pub(super) fn new_id(db: &Connection) -> Result<String, Error> {
+    Ok(db.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?)
 }
 
 fn verify_db_files(path: &Path, owner: &str) -> Result<(), Error> {
@@ -96,6 +138,11 @@ impl Journal {
     pub(super) fn open_fixture(directory: &Path) -> Result<Self, Error> {
         let lease = Self::lock(&directory.join("operation.lock"))?;
         Self::open_with_lease(&directory.join("recovery.sqlite3"), lease)
+    }
+
+    #[cfg(test)]
+    pub(super) fn read_only_fixture(directory: &Path) -> Result<Option<Connection>, Error> {
+        open_read_only(&directory.join("recovery.sqlite3"))
     }
 
     fn lock(path: &Path) -> Result<File, Error> {
@@ -146,9 +193,7 @@ impl Journal {
     }
 
     pub(super) fn new_id(&self) -> Result<String, Error> {
-        Ok(self
-            .db
-            .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?)
+        new_id(&self.db)
     }
 
     pub(super) fn save_plan(&self, intent: &Intent) -> Result<(), Error> {
@@ -177,31 +222,44 @@ impl Journal {
     }
 
     pub(super) fn undo_source(&self, id: &str, requester: &str) -> Result<TaskState, Error> {
-        let (serialized, readback): (String, String) = self
-            .db
-            .query_row(
-                "SELECT o.intent, r.observed FROM operations o
+        undo_source(&self.db, id, requester)
+    }
+
+    pub(super) fn latest_undo(
+        &self,
+        owner: &str,
+        live: &TaskState,
+    ) -> Result<Option<String>, Error> {
+        latest_undo(&self.db, owner, live)
+    }
+}
+
+fn undo_source(db: &Connection, id: &str, requester: &str) -> Result<TaskState, Error> {
+    let (serialized, readback): (String, String) = db
+        .query_row(
+            "SELECT o.intent, r.observed FROM operations o
                  JOIN readbacks r ON r.operation_id=o.id AND r.status='verified'
                  WHERE o.id=?1 AND o.requester=?2 AND o.status='verified' AND o.undo_for IS NULL
                  AND NOT EXISTS (SELECT 1 FROM operations WHERE undo_for=o.id AND status='verified')
                  ORDER BY r.sequence DESC LIMIT 1",
-                params![id, requester],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or(Error::Missing)?;
-        let intent: Intent = serde_json::from_str(&serialized)?;
-        let observed = serde_json::from_str(&readback)?;
-        if intent.id != id
-            || intent.requester != requester
-            || intent.undo_for.is_some()
-            || intent.reconcile(Some(&observed)) != Readback::Verified
-        {
-            return Err(Error::InvalidJournal);
-        }
-        Ok(observed)
+            params![id, requester],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Error::Missing)?;
+    let intent: Intent = serde_json::from_str(&serialized)?;
+    let observed = serde_json::from_str(&readback)?;
+    if intent.id != id
+        || intent.requester != requester
+        || intent.undo_for.is_some()
+        || intent.reconcile(Some(&observed)) != Readback::Verified
+    {
+        return Err(Error::InvalidJournal);
     }
+    Ok(observed)
+}
 
+impl Journal {
     pub(super) fn check_available(&self, intent: &Intent) -> Result<(), Error> {
         let active: bool = self.db.query_row(
             "SELECT EXISTS (
@@ -360,6 +418,46 @@ mod tests {
         );
         assert_eq!(journal.undo_source(&intent.id, "owner").unwrap(), after);
         assert!(journal.unresolved("owner", None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_the_latest_matching_verified_disable_is_eligible_for_desktop_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut journal = Journal::open_fixture(directory.path()).unwrap();
+        let before = task("original definition".into());
+        let mut after = before.clone();
+        after.enabled = false;
+
+        // A second disable can follow an external re-enable. Journal sequence, not clock,
+        // identifies its receipt as the newest.
+        let mut newest = String::new();
+        for timestamp in [200, 100] {
+            let intent =
+                Intent::new(journal.new_id().unwrap(), before.clone(), None, timestamp).unwrap();
+            journal.save_plan(&intent).unwrap();
+            journal.prepare(&intent, timestamp).unwrap();
+            assert_eq!(
+                journal
+                    .readback(&intent, Some(&after), timestamp, None)
+                    .unwrap(),
+                Readback::Verified
+            );
+            newest = intent.id;
+        }
+        assert_eq!(
+            journal.latest_undo("owner", &after).unwrap(),
+            Some(newest.clone())
+        );
+
+        let mut changed = after.clone();
+        changed.identity.definition = "replacement".into();
+        assert_eq!(journal.latest_undo("owner", &changed).unwrap(), None);
+
+        let undo =
+            Intent::new(journal.new_id().unwrap(), after.clone(), Some(newest), 300).unwrap();
+        journal.prepare(&undo, 300).unwrap();
+        journal.readback(&undo, Some(&before), 300, None).unwrap();
+        assert_eq!(journal.latest_undo("owner", &after).unwrap(), None);
     }
 
     #[test]

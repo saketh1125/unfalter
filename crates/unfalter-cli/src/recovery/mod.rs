@@ -81,6 +81,8 @@ pub(super) fn run(command: Command, request_id: &str) -> io::Result<u8> {
 }
 
 #[cfg(windows)]
+pub use workflow::desktop;
+#[cfg(windows)]
 use workflow::*;
 
 #[cfg(windows)]
@@ -94,6 +96,8 @@ mod workflow {
     use super::{Action, Command, Failure, journal::Journal, private, windows};
     use crate::scheduler::ScheduleError;
     use crate::{Payload, write_json};
+
+    pub mod desktop;
 
     #[derive(Debug, thiserror::Error)]
     pub(super) enum Error {
