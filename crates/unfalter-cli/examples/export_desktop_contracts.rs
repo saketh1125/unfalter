@@ -3,6 +3,10 @@ use std::io::{self, Write};
 use ts_rs::{Config, TS};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
+use unfalter_cli::dashboard::startup::{
+    StartupCoverage, StartupCoverageStatus, StartupEntry, StartupEvidence, StartupSnapshot,
+    StartupSource, StartupState,
+};
 use unfalter_cli::dashboard::{
     BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, StorageMaintenance,
     StorageSnapshot,
@@ -35,6 +39,13 @@ fn main() -> io::Result<()> {
         CleanupOutcome::decl(&config),
         ProcessEntry::decl(&config),
         ProcessSnapshot::decl(&config),
+        StartupSource::decl(&config),
+        StartupState::decl(&config),
+        StartupEvidence::decl(&config),
+        StartupEntry::decl(&config),
+        StartupCoverageStatus::decl(&config),
+        StartupCoverage::decl(&config),
+        StartupSnapshot::decl(&config),
     ] {
         writeln!(output, "export {declaration}")?;
     }

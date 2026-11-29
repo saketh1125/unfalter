@@ -13,6 +13,8 @@ On Linux, if another app changes a cache entry during cleanup and prevents its r
 
 In **Processes**, sort by resident RAM, search by app, PID, or executable path, and filter to review flags or eligible apps. Expand **Process details** to see the executable and parent PID when available. **End process** asks you to confirm a specific process, then rechecks its identity and eligibility. System and other protected processes stay view-only. Review flags identify background apps or unusual observed paths. A process can restart if its launcher remains active, and a stop request can discard unsaved work.
 
+On Windows, open **Startup & Background** to search entries from supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Expand **Source coverage** to check which sources Unfalter could read. An entry describes configuration. Use **View running processes** for a live process list or **Open Windows Startup Apps** to manage entries through Windows. Linux collection is pending.
+
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.

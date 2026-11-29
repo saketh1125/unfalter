@@ -2,12 +2,13 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
+import { StartupPanel } from './startup-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
 import { formatBytes as bytes } from './display';
 import icon from '../src-tauri/icons/icon.png';
 import './styles.css';
 
-const sections = ['Overview', 'Storage', 'Battery', 'Performance', 'Processes'] as const;
+const sections = ['Overview', 'Storage', 'Battery', 'Performance', 'Processes', 'Startup & Background'] as const;
 type Section = (typeof sections)[number];
 type Glyph = Section | 'Refresh' | 'Export' | 'Arrow' | 'Check' | 'Warning';
 
@@ -17,6 +18,7 @@ const paths: Record<Glyph, ReactNode> = {
   Battery: <><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4M6 11v2m4-2v2m4-2v2"/></>,
   Performance: <path d="M2 12h5l3-7 4 14 3-7h5"/>,
   Processes: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h1m3 0h6M7 12h1m3 0h6M7 16h1m3 0h6"/></>,
+  'Startup & Background': <><path d="M12 3v8m-5-6a8 8 0 1 0 10 0"/></>,
   Refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M20 12a8 8 0 0 0-13-6M4 12a8 8 0 0 0 13 6"/></>,
   Export: <path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>,
   Arrow: <path d="M8 4l8 8-8 8"/>,
@@ -315,6 +317,7 @@ const sectionCopy: Record<Section, string> = {
   Battery: 'Current charge, capacity health, and cycle counts when available.',
   Performance: 'Watch the system’s memory readings change in real time.',
   Processes: 'See what is running, how much RAM it uses, and its parent process where available.',
+  'Startup & Background': 'See apps and tasks configured to start with Windows or at sign-in.',
 };
 
 function actionError(error: unknown, fallback: string) {
@@ -386,6 +389,7 @@ function App() {
           {section === 'Battery' && <Battery snapshot={snapshot} />}
           {section === 'Performance' && <Performance initial={snapshot?.memory} openProcesses={() => go('Processes')} />}
           {section === 'Processes' && <ProcessPanel onStopped={() => void refresh()} memorySummary={snapshot?.memory.quality === 'VALID' ? `${memoryValue(snapshot.memory)} · ${memoryLabel(snapshot.memory)}` : undefined} />}
+          {section === 'Startup & Background' && <StartupPanel openProcesses={() => go('Processes')} />}
         </div>
       </main>
     </div>

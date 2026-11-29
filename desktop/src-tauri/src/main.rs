@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, TryLockError};
 
 use tauri::{Manager, WebviewWindow, async_runtime::spawn_blocking};
 use tauri_plugin_dialog::DialogExt;
+use unfalter_cli::dashboard::startup::{self, StartupSnapshot};
 use unfalter_cli::dashboard::{DashboardSnapshot, Observation, open_drive_utility, sample_memory};
 
 #[derive(Default)]
@@ -91,6 +92,31 @@ async fn open_storage_utility() -> Result<(), &'static str> {
         .map_err(|_| "The system drive utility could not open.")?
 }
 
+#[tauri::command]
+async fn read_startup() -> Result<StartupSnapshot, &'static str> {
+    static SCAN: Mutex<()> = Mutex::new(());
+    spawn_blocking(|| {
+        let _scan = SCAN
+            .try_lock()
+            .map_err(|_| "A startup scan is already running.")?;
+        startup::read_startup().map_err(|_| "Unfalter could not read startup sources.")
+    })
+    .await
+    .map_err(|_| "The startup scan did not finish.")?
+}
+
+#[tauri::command]
+async fn open_startup_settings() -> Result<(), &'static str> {
+    spawn_blocking(|| {
+        startup::open_startup_settings().map_err(|error| match error.kind() {
+            io::ErrorKind::Unsupported => "Windows Startup Apps is unavailable on this platform.",
+            _ => "Windows Startup Apps could not open.",
+        })
+    })
+    .await
+    .map_err(|_| "Windows Startup Apps could not open.")?
+}
+
 fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default();
     #[cfg(windows)]
@@ -112,7 +138,9 @@ fn main() -> tauri::Result<()> {
             actions::scan_storage_cleanup,
             actions::clean_storage,
             actions::read_processes,
-            actions::end_process
+            actions::end_process,
+            read_startup,
+            open_startup_settings
         ])
         .run(tauri::generate_context!())
 }

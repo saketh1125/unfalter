@@ -212,6 +212,11 @@ h3 { font-size: .95rem; overflow-wrap: anywhere; }
 .process-info summary { cursor: pointer; }
 .process-info code { display: block; padding: .4rem 0; }
 .process-memory, .process-protected { text-align: right; }
+.startup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem .75rem; border-top: 1px solid var(--line); padding: .72rem 1rem; font-size: .8rem; overflow-wrap: anywhere; }
+.startup-row .quiet { margin-top: .2rem; }
+.source-coverage { border-top: 1px solid var(--line); }
+.source-coverage summary { cursor: pointer; color: var(--text); }
+.source-coverage .details { padding: .5rem 0 0; }
 
 @keyframes reveal { from { opacity: .72; } to { opacity: 1; } }
 @media (max-width: 760px) {

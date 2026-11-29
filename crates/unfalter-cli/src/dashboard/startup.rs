@@ -1,0 +1,135 @@
+use std::io;
+
+use serde::Serialize;
+
+#[cfg(windows)]
+mod windows;
+
+/// Startup configuration visible to the current account and coverage for each source.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct StartupSnapshot {
+    pub entries: Vec<StartupEntry>,
+    pub coverage: Vec<StartupCoverage>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct StartupEntry {
+    pub id: String,
+    pub name: String,
+    pub source: StartupSource,
+    pub state: StartupState,
+    pub evidence: StartupEvidence,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct StartupCoverage {
+    pub source: StartupSource,
+    pub status: StartupCoverageStatus,
+    pub detail: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum StartupSource {
+    RegistryUserRun,
+    RegistryUserRunOnce,
+    RegistryMachineRun,
+    RegistryMachineRunOnce,
+    RegistryMachineRun32,
+    RegistryMachineRunOnce32,
+    StartupUserFolder,
+    StartupCommonFolder,
+    ScheduledLogonTasks,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum StartupState {
+    Configured,
+    Enabled,
+    Disabled,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum StartupEvidence {
+    ConfigurationOnly,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub enum StartupCoverageStatus {
+    Available,
+    Partial,
+    Unavailable,
+    Unsupported,
+}
+
+#[cfg(any(not(windows), test))]
+const WINDOWS_SOURCES: [StartupSource; 9] = [
+    StartupSource::RegistryUserRun,
+    StartupSource::RegistryUserRunOnce,
+    StartupSource::RegistryMachineRun,
+    StartupSource::RegistryMachineRunOnce,
+    StartupSource::RegistryMachineRun32,
+    StartupSource::RegistryMachineRunOnce32,
+    StartupSource::StartupUserFolder,
+    StartupSource::StartupCommonFolder,
+    StartupSource::ScheduledLogonTasks,
+];
+
+/// Read startup configuration without launching entries or changing their settings.
+pub fn read_startup() -> io::Result<StartupSnapshot> {
+    #[cfg(windows)]
+    return Ok(windows::read());
+
+    #[cfg(not(windows))]
+    Ok(StartupSnapshot {
+        entries: Vec::new(),
+        coverage: WINDOWS_SOURCES
+            .into_iter()
+            .map(|source| StartupCoverage {
+                source,
+                status: StartupCoverageStatus::Unsupported,
+                detail: None,
+            })
+            .collect(),
+    })
+}
+
+/// Open the operating system's Startup Apps settings.
+pub fn open_startup_settings() -> io::Result<()> {
+    #[cfg(windows)]
+    return windows::open_startup_settings();
+
+    #[cfg(not(windows))]
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_sources_report_unsupported() -> io::Result<()> {
+        let snapshot = read_startup()?;
+        assert!(snapshot.entries.is_empty());
+        assert_eq!(snapshot.coverage.len(), WINDOWS_SOURCES.len());
+        for source in snapshot.coverage {
+            assert_eq!(source.status, StartupCoverageStatus::Unsupported);
+        }
+        assert_eq!(
+            open_startup_settings().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        Ok(())
+    }
+}
