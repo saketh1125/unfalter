@@ -4,6 +4,7 @@ use ts_rs::{Config, TS};
 use unfalter_cli::dashboard::battery::{BatteryPowerReading, BatteryPowerSample, SleepStudySave};
 use unfalter_cli::dashboard::cleanup::folder_usage::{FolderUsage, FolderUsageRow};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
+use unfalter_cli::dashboard::linux_health::{LinuxFilesystem, LinuxHealth, LinuxMemory, LinuxZram};
 use unfalter_cli::dashboard::processes::{ProcessEntry, ProcessSnapshot};
 use unfalter_cli::dashboard::slowdown::{
     SlowdownCapture, SlowdownMetric, SlowdownMetricId, SlowdownPower, SlowdownProcess,
@@ -45,6 +46,10 @@ fn main() -> io::Result<()> {
         BatteryPowerReading::decl(&config),
         BatteryPowerSample::decl(&config),
         SleepStudySave::decl(&config),
+        LinuxFilesystem::decl(&config),
+        LinuxMemory::decl(&config),
+        LinuxZram::decl(&config),
+        LinuxHealth::decl(&config),
         StorageMaintenance::decl(&config),
         DashboardSnapshot::decl(&config),
         CleanupGroup::decl(&config),

@@ -28,6 +28,8 @@ Completed recordings stay in memory while the dashboard is open, including when 
 
 The main diagnostics work offline and run as a standard user. In **Battery**, start a foreground watch to see charge or discharge power in watts where the device exposes it. Leaving Battery stops sampling. The Windows SleepStudy report uses the system's Modern Standby support and requires administrator privileges for generation. Unfalter leaves elevation to the user and provides Windows instructions when needed. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
+On Linux, select **Performance → Linux system health → Read system health** for the kernel's 10-second CPU, memory, and I/O pressure averages. The panel also shows available RAM, swap usage, active zram swap and its memory cost, a thermal reading, and the exposed power profile or CPU governor. Readings are collected when requested. **Storage → Drive maintenance** shows the root filesystem's reported online discard mode separately from the periodic TRIM timer. The filesystem and mount option also appear in the HTML report.
+
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
 
 ## Windows taskbar monitor
@@ -59,7 +61,7 @@ Open **Startup & Background** in this build. Cancel a disable confirmation and c
 
 ## Build the Linux RPM and DEB
 
-The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use GTK 3 and WebKitGTK 4.1, the XDG file picker portal, and Zenity for native action confirmations. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI. The workflow checks both package launchers and opens the installed DEB in a virtual display as a standard user. Fedora and Zorin hardware and desktop-session checks are separate.
+The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use GTK 3 and WebKitGTK 4.1, the XDG file picker portal, and Zenity for native action confirmations. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI. The workflow checks both package launchers, opens the installed DEB under Ubuntu 22.04 as a standard user, and installs, opens, and uninstalls the RPM in a Fedora 45 container. Both launches use a virtual display. Fedora and Zorin hardware and desktop-session checks are separate.
 
 Use the commands below on an Ubuntu 22.04 x64 build host with Node 24.11.0 and Rustup installed.
 
@@ -75,8 +77,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.7-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.7_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.8-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.8_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

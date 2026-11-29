@@ -14,7 +14,11 @@ pub(super) const INTERVAL_SECONDS: Option<u8> = Some(10);
 
 /// System-wide memory stall pressure (`some avg10`), in percent.
 pub(super) fn sample() -> Probe<f64> {
-    read_pressure(File::open(MEMORY_PRESSURE).map_err(read_error)?)
+    linux_pressure_avg10(MEMORY_PRESSURE)
+}
+
+pub(crate) fn linux_pressure_avg10(path: &str) -> Probe<f64> {
+    read_pressure(File::open(path).map_err(read_error)?)
 }
 
 fn read_pressure(input: impl Read) -> Probe<f64> {

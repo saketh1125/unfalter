@@ -1,5 +1,6 @@
 pub mod battery;
 pub mod cleanup;
+pub mod linux_health;
 mod maintenance;
 pub mod processes;
 #[cfg(windows)]
@@ -121,6 +122,14 @@ impl DashboardSnapshot {
                 out,
                 "<p>Periodic TRIM · {}</p>",
                 report::escape_html(schedule)
+            )?;
+        }
+        if let Some(filesystem) = &self.maintenance.root_filesystem {
+            writeln!(
+                out,
+                "<p>Root filesystem · {}<br>Mount discard · {}</p>",
+                report::escape_html(&filesystem.name),
+                report::escape_html(filesystem.discard.unwrap_or("No option reported")),
             )?;
         }
         writeln!(

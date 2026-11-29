@@ -3,7 +3,7 @@
   "description": "Read local diagnostics and request confirmed desktop actions.",
   "windows": ["main"],
   "permissions": [
-    "allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility",
+    "allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-read-linux-health", "allow-open-storage-utility",
     "allow-scan-storage-cleanup", "allow-clean-storage", "allow-read-processes", "allow-end-process",
     "allow-analyze-cleanup", "allow-read-folder-usage", "allow-read-snapshot-history", "allow-save-snapshot",
     "allow-compare-snapshot", "allow-sample-battery-power", "allow-save-sleepstudy-report",

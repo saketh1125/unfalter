@@ -323,7 +323,7 @@ pub(super) fn os_version() -> String {
 
 pub(super) fn power_and_profile() -> (PowerState, String) {
     let power = read_linux_power();
-    let profile = read_linux_profile();
+    let profile = linux_power_profile();
     (power, profile)
 }
 
@@ -380,7 +380,7 @@ fn read_linux_power() -> PowerState {
     }
 }
 
-fn read_linux_profile() -> String {
+pub(super) fn linux_power_profile() -> String {
     if let Ok(Some(profile)) = read_attribute(Path::new("/sys/firmware/acpi"), "platform_profile") {
         let trimmed = profile.trim();
         return match trimmed {

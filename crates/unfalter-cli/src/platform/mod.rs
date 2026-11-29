@@ -140,6 +140,12 @@ pub(crate) fn current_temperature() -> TemperatureReading {
     native::temperature()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn linux_power_profile() -> Option<String> {
+    let profile = native::linux_power_profile();
+    (profile != "unknown").then_some(profile)
+}
+
 pub(crate) fn benchmark_context(
     workload: &WorkloadSpec,
     initial_background_load: Option<f64>,

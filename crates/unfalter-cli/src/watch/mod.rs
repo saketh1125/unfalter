@@ -6,6 +6,8 @@ use crate::{Failure, command_error};
 mod linux;
 #[cfg(target_os = "linux")]
 use self::linux as native;
+#[cfg(target_os = "linux")]
+pub(crate) use self::linux::linux_pressure_avg10;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]

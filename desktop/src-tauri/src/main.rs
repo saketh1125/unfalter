@@ -93,6 +93,15 @@ async fn read_memory() -> Result<Observation, &'static str> {
         .map_err(|_| "The memory reading did not finish.")?
 }
 
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn read_linux_health()
+-> Result<unfalter_cli::dashboard::linux_health::LinuxHealth, &'static str> {
+    spawn_blocking(unfalter_cli::dashboard::linux_health::sample_linux_health)
+        .await
+        .map_err(|_| "The Linux system health check did not finish.")
+}
+
 #[tauri::command]
 async fn open_storage_utility() -> Result<(), &'static str> {
     spawn_blocking(|| open_drive_utility().map_err(|_| "The system drive utility could not open."))
@@ -153,6 +162,8 @@ fn main() -> tauri::Result<()> {
             refresh_dashboard,
             save_dashboard,
             read_memory,
+            #[cfg(target_os = "linux")]
+            read_linux_health,
             open_storage_utility,
             actions::scan_storage_cleanup,
             actions::clean_storage,

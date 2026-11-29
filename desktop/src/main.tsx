@@ -5,6 +5,7 @@ import { CleanupPanel, ProcessPanel } from './action-panels';
 import { BatteryDiagnostics } from './battery-diagnostics';
 import { FolderUsagePanel } from './folder-usage-panel';
 import { HistoryPanel } from './history-panel';
+import { LinuxHealthPanel } from './linux-health-panel';
 import { SlowdownPanel, type SlowdownRecordings, type SlowdownRecordingState } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
@@ -151,6 +152,16 @@ function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: Da
   const volume = getVolume(snapshot);
   const maintenance = snapshot?.maintenance;
   const windows = maintenance?.platform === 'windows';
+  const rootFilesystem = maintenance?.root_filesystem;
+  let discard = unknown;
+  if (rootFilesystem) {
+    switch (rootFilesystem.discard) {
+      case 'async': discard = 'Asynchronous'; break;
+      case 'sync': discard = 'Synchronous'; break;
+      case 'configured': discard = 'Configured'; break;
+      default: discard = 'No mount option reported';
+    }
+  }
 
   async function openUtility() {
     setOpening(true);
@@ -189,7 +200,11 @@ function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: Da
         {snapshot && <Coverage source={snapshot.storage.source} coverage={snapshot.storage.coverage} />}
       </Panel>
       <Panel title="Drive maintenance" description={windows ? 'Windows Optimize Drives handles SSD TRIM and hard-drive defragmentation.' : 'Linux uses filesystem discard for SSD maintenance.'}>
-        {maintenance?.platform === 'linux' && <Details rows={[[ 'Periodic TRIM', maintenance.trim_schedule ? friendly(maintenance.trim_schedule) : unknown ]]} />}
+        {maintenance?.platform === 'linux' && <Details rows={[
+          ['Root filesystem', rootFilesystem?.name ?? unknown],
+          ['Online discard', discard],
+          ['Periodic TRIM', maintenance.trim_schedule ? friendly(maintenance.trim_schedule) : unknown],
+        ]} />}
         <div className="panel-actions">
           {maintenance?.utility_available
             ? <button className="button" disabled={opening} onClick={() => void openUtility()}><Icon name="Storage" />{windows ? 'Open Optimize Drives' : 'Open Disks'}</button>
@@ -286,6 +301,7 @@ function Performance({ initial, platform, openProcesses, recordings, setRecordin
   return (
     <>
       <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} recordings={recordings} setRecordings={setRecordings} />
+      {platform === 'linux' && <LinuxHealthPanel />}
       <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
         <div className="performance-toolbar">
           <strong>{memoryValue(current)}</strong>

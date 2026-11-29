@@ -2,6 +2,7 @@ const COMMANDS: &[&str] = &[
     "refresh_dashboard",
     "save_dashboard",
     "read_memory",
+    "read_linux_health",
     "open_storage_utility",
     "scan_storage_cleanup",
     "clean_storage",

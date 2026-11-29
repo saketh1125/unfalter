@@ -1,5 +1,6 @@
 use std::io;
 
+use super::linux_health::LinuxFilesystem;
 use serde::Serialize;
 
 /// Native storage tools available to the current user.
@@ -9,6 +10,7 @@ pub struct StorageMaintenance {
     pub platform: &'static str,
     pub utility_available: bool,
     pub trim_schedule: Option<String>,
+    pub root_filesystem: Option<LinuxFilesystem>,
 }
 
 pub(super) fn read() -> StorageMaintenance {
@@ -16,6 +18,10 @@ pub(super) fn read() -> StorageMaintenance {
         platform: std::env::consts::OS,
         utility_available: utility_path().is_ok_and(|path| path.is_file()),
         trim_schedule: trim_schedule(),
+        #[cfg(target_os = "linux")]
+        root_filesystem: super::linux_health::root_filesystem(),
+        #[cfg(not(target_os = "linux"))]
+        root_filesystem: None,
     }
 }
 

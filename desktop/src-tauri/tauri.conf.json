@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Unfalter",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "identifier": "io.github.saketh1125.unfalter",
   "build": {
     "beforeDevCommand": "npm run dev",
