@@ -71,6 +71,8 @@ jobs:
           [[ $(rpm -qp --qf '%{NAME} %{ARCH}' "${rpms[0]}") == 'unfalter-desktop x86_64' ]]
           dpkg-deb --fsys-tarfile "${debs[0]}" | tar -tf - | grep -Ex '(\./)?usr/bin/unfalter-desktop'
           rpm -qpl "${rpms[0]}" | grep -Fx '/usr/bin/unfalter-desktop'
+          dpkg-deb --fsys-tarfile "${debs[0]}" | tar -tf - | grep -E '(^|/)usr/share/applications/[^/]+\.desktop$'
+          rpm -qpl "${rpms[0]}" | grep -E '^/usr/share/applications/[^/]+\.desktop$'
           deb_version=$(dpkg-deb -f "${debs[0]}" Version)
           rpm_version=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "${rpms[0]}")
           mkdir -p dist/linux-gui
@@ -79,6 +81,23 @@ jobs:
           cd dist/linux-gui
           sha256sum -- *.deb *.rpm > SHA256SUMS
           sha256sum --check --strict SHA256SUMS
+      - name: Install DEB and smoke-test the desktop window
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            "$PWD"/dist/linux-gui/*.deb dbus xauth xdotool xvfb
+          smoke_home=$(mktemp -d)
+          chown nobody:nogroup "$smoke_home"
+          install -d -o nobody -g nogroup -m 0700 "$smoke_home/runtime"
+          cd "$smoke_home"
+          timeout --kill-after=5s 30s runuser -u nobody -- env \
+            HOME="$smoke_home" XDG_RUNTIME_DIR="$smoke_home/runtime" GDK_BACKEND=x11 \
+            xvfb-run -a dbus-run-session -- bash -eu -c '
+              /usr/bin/unfalter-desktop &
+              app=$!
+              trap "kill $app 2>/dev/null || true; wait $app || true" EXIT
+              xdotool search --sync --onlyvisible --name "^Unfalter$"
+              kill -0 "$app"
+            '
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: unfalter-desktop-linux-x64-candidate

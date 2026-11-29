@@ -321,7 +321,7 @@ const sectionCopy: Record<Section, string> = {
   Battery: 'Current charge, capacity health, and cycle counts when available.',
   Performance: 'Compare activity before and after a change, or watch memory in real time.',
   Processes: 'See what is running, how much RAM it uses, and its parent process where available.',
-  'Startup & Background': 'See apps and tasks configured to start with Windows or at sign-in.',
+  'Startup & Background': 'See apps and tasks configured to run at startup or sign-in.',
 };
 
 function actionError(error: unknown, fallback: string) {

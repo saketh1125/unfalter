@@ -1,6 +1,7 @@
 {
   "productName": "Unfalter Desktop",
   "bundle": {
+    "category": "Utility",
     "linux": {
       "deb": {
         "depends": ["xdg-desktop-portal", "zenity"],

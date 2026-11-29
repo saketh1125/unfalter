@@ -13,7 +13,7 @@ On Linux, if another app changes a cache entry during cleanup and prevents its r
 
 In **Processes**, sort by resident RAM, search by app, PID, or executable path, and filter to review flags or eligible apps. Expand **Process details** to see the executable and parent PID when available. **End process** asks you to confirm a specific process, then rechecks its identity and eligibility. System and other protected processes stay view-only. Review flags identify background apps or unusual observed paths. A process can restart if its launcher remains active, and a stop request can discard unsaved work.
 
-On Windows, open **Startup & Background** to search entries from supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Expand **Source coverage** to check which sources Unfalter could read. An entry describes configuration. Use **View running processes** for a live process list or **Open Windows Startup Apps** to manage entries through Windows. Linux collection is pending.
+Open **Startup & Background** to search startup and sign-in configuration. Windows reads supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Linux reads XDG autostart entries and enabled systemd user units visible to the current user. Expand **Source coverage** for partial or unavailable sources. Use **View running processes** for a live process list. On Windows, **Open Windows Startup Apps** opens the system settings. Linux inventory is read-only.
 
 The opt-in Windows **Recovery Lab** preview adds **Disable task**, **Undo disable**, and **Check pending recovery** for the single disposable current-user logon task described in the recovery lab guide. Disable and Undo each open an owned Windows confirmation and verify the task before and after changing its enabled flag. The local journal retains a verified undo across restarts. Checking an interrupted change reads the task without toggling it. The standard installer shows the read-only startup inventory.
 
@@ -48,7 +48,7 @@ Open **Startup & Background** in this build. Cancel a disable confirmation and c
 
 ## Build the Linux RPM and DEB
 
-The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use GTK 3 and WebKitGTK 4.1, the XDG file picker portal, and Zenity for native action confirmations. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI.
+The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use GTK 3 and WebKitGTK 4.1, the XDG file picker portal, and Zenity for native action confirmations. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI. The workflow checks both package launchers and opens the installed DEB in a virtual display as a standard user. Fedora and Zorin hardware and desktop-session checks are separate.
 
 Use the commands below on an Ubuntu 22.04 x64 build host with Node 24.11.0 and Rustup installed.
 
@@ -64,8 +64,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.3-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.3_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.4-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.4_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

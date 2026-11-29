@@ -2,6 +2,8 @@ use std::io;
 
 use serde::Serialize;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -44,6 +46,9 @@ pub enum StartupSource {
     StartupUserFolder,
     StartupCommonFolder,
     ScheduledLogonTasks,
+    XdgUserAutostart,
+    XdgSystemAutostart,
+    SystemdUserUnits,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -92,7 +97,7 @@ pub enum StartupRecoveryState {
     Unavailable,
 }
 
-#[cfg(any(not(windows), test))]
+#[cfg(any(all(windows, test), not(any(windows, target_os = "linux"))))]
 const WINDOWS_SOURCES: [StartupSource; 9] = [
     StartupSource::RegistryUserRun,
     StartupSource::RegistryUserRunOnce,
@@ -110,7 +115,10 @@ pub fn read_startup() -> io::Result<StartupSnapshot> {
     #[cfg(windows)]
     return Ok(windows::read());
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return Ok(linux::read());
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     Ok(StartupSnapshot {
         entries: Vec::new(),
         coverage: WINDOWS_SOURCES
@@ -133,7 +141,7 @@ pub fn open_startup_settings() -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(all(test, not(any(windows, target_os = "linux"))))]
 mod tests {
     use super::*;
 

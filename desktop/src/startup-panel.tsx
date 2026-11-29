@@ -13,6 +13,9 @@ const sourceName: Record<StartupSource, string> = {
   startup_user_folder: 'Your account · Startup folder',
   startup_common_folder: 'All users · Startup folder',
   scheduled_logon_tasks: 'Task Scheduler · Sign-in triggers',
+  xdg_user_autostart: 'Your account · XDG autostart',
+  xdg_system_autostart: 'All users · XDG autostart',
+  systemd_user_units: 'Your account · systemd user units',
 };
 
 const entryState: Record<StartupState, string> = {
@@ -65,6 +68,7 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
   }
 
   const hasSources = snapshot?.coverage.some(({ status }) => status !== 'unsupported');
+  const hasWindowsSettings = snapshot?.coverage.some(({ source }) => source === 'registry_user_run') && hasSources;
   const search = query.trim().toLowerCase();
   const matches = snapshot?.entries.filter((entry) =>
     `${entry.name} ${sourceName[entry.source]}`.toLowerCase().includes(search)) ?? [];
@@ -76,13 +80,13 @@ export function StartupPanel({ openProcesses }: { openProcesses: () => void }) {
         <div><h2 id="startup-title">Startup sources</h2><p>Inspect startup and sign-in settings. Open Processes to see what is running now.</p></div>
         <div className="toolbar">
           <button className="button" disabled={pending} onClick={() => void refresh()}>{pending ? 'Reading…' : 'Refresh sources'}</button>
-          {hasSources && <button className="button" disabled={opening} onClick={() => void openSettings()}>{opening ? 'Opening…' : 'Open Windows Startup Apps'}</button>}
+          {hasWindowsSettings && <button className="button" disabled={opening} onClick={() => void openSettings()}>{opening ? 'Opening…' : 'Open Windows Startup Apps'}</button>}
           <button className="button" onClick={openProcesses}>View running processes</button>
         </div>
       </header>
       {scanError && <p className="action-note" role="alert">{scanError}</p>}
       {settingsError && <p className="action-note" role="alert">{settingsError}</p>}
-      {snapshot && !hasSources && <p className="action-note">Startup inventory is available on Windows. Linux collection is pending.</p>}
+      {snapshot && !hasSources && <p className="action-note">Startup inventory is unavailable on this platform.</p>}
       {hasSources && snapshot && <>
         {snapshot.entries.length > 0 && <div className="process-filters">
           <label>Search entries<input value={query} placeholder="Name or source" onChange={(event) => setQuery(event.target.value)} /></label>
