@@ -184,6 +184,8 @@ h3 { font-size: .95rem; overflow-wrap: anywhere; }
 .action-totals { color: var(--muted); }
 .action-totals strong, .action-note[role] { color: var(--text); }
 .action-note, .action-footer p { color: var(--muted); line-height: 1.5; }
+.recovery-paths { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.recovery-paths summary { color: var(--text); cursor: pointer; }
 .cleanup-list, .process-list { list-style: none; padding: 0; }
 .cleanup-row, .process-row {
   display: grid;

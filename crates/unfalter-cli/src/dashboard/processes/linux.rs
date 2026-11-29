@@ -81,12 +81,8 @@ impl Details {
         self.path.as_deref().is_some_and(known_app)
     }
 
-    fn can_stop(&self, pid: u32, ancestors: &[u32]) -> bool {
-        pid > 4
-            && !ancestors.contains(&pid)
-            && self.owned
-            && !self.identity.is_empty()
-            && self.known_app()
+    fn can_stop(&self, pid: u32, ancestors: &[u32], approved: bool) -> bool {
+        pid > 4 && !ancestors.contains(&pid) && self.owned && !self.identity.is_empty() && approved
     }
 }
 
@@ -99,9 +95,10 @@ pub(super) fn list() -> io::Result<Vec<ProcessEntry>> {
         .take(MAX_PROCESSES)
         .filter_map(|pid| {
             let details = Details::read(pid, user)?;
-            let can_stop = details.can_stop(pid, &ancestors);
+            let known = details.known_app();
+            let can_stop = details.can_stop(pid, &ancestors, known);
             let review = review(
-                details.owned && details.known_app(),
+                details.owned && known,
                 details.owned
                     && details.path.as_ref().is_some_and(|path| {
                         path.starts_with("/tmp") || path.starts_with("/var/tmp")
@@ -122,6 +119,14 @@ pub(super) fn list() -> io::Result<Vec<ProcessEntry>> {
 }
 
 pub(super) fn stop(pid: u32, identity: &str) -> io::Result<()> {
+    stop_with_policy(pid, identity, known_app)
+}
+
+fn stop_with_policy(
+    pid: u32,
+    identity: &str,
+    approved: impl FnOnce(&Path) -> bool,
+) -> io::Result<()> {
     let user = User::current().ok_or_else(protected)?;
     let ancestors = ancestor_ids();
     if ancestors.contains(&pid) {
@@ -132,7 +137,11 @@ pub(super) fn stop(pid: u32, identity: &str) -> io::Result<()> {
     if details.identity != identity {
         return Err(changed());
     }
-    if !details.can_stop(pid, &ancestors) {
+    if !details.can_stop(
+        pid,
+        &ancestors,
+        details.path.as_deref().is_some_and(approved),
+    ) {
         return Err(protected());
     }
     request_stop(&process)
@@ -253,13 +262,28 @@ mod tests {
     #[test]
     fn native_stop_ends_only_the_disposable_child() -> io::Result<()> {
         let mut child = DisposableChild::launch()?;
-        let process = open_pidfd(child.pid())?;
-        let details = Details::read(child.pid(), User::current()).ok_or_else(changed)?;
+        let mut bystander = DisposableChild::launch()?;
+        let user = User::current();
+        let details = Details::read(child.pid(), user).ok_or_else(changed)?;
         let denial = stop_process(child.pid(), &details.identity)
             .expect_err("The test harness is not an allowlisted app");
         assert_eq!(denial.kind(), io::ErrorKind::PermissionDenied);
-        request_stop(&process)?;
+        let fixture = details.path.as_deref().ok_or_else(changed)?;
+        let exact_fixture = |path: &Path| path == fixture;
+        if user.is_some() {
+            let stale = stop_with_policy(child.pid(), "stale", exact_fixture)
+                .expect_err("A stale creation identity must not authorize a stop");
+            assert_eq!(stale.kind(), io::ErrorKind::NotFound);
+            assert!(child.is_running()?);
+            stop_with_policy(child.pid(), &details.identity, exact_fixture)?;
+        } else {
+            let denied = stop_with_policy(child.pid(), &details.identity, exact_fixture)
+                .expect_err("The stop path does not accept elevated callers");
+            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
+            request_stop(&open_pidfd(child.pid())?)?;
+        }
         assert_eq!(child.wait()?.signal(), Some(libc::SIGTERM));
+        assert!(bystander.is_running()?);
         Ok(())
     }
 

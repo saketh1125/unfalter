@@ -9,6 +9,8 @@ Unfalter Desktop opens to a live local overview. Select a card or a sidebar item
 
 In **Storage → Free up storage**, scan for temporary files and supported browser, desktop app, and package download caches. Review the estimated size and file count for each category. Select categories and confirm **Clean selected** in the system dialog. Unfalter permanently removes the eligible files from that scan and reports files and logical bytes removed, plus any files skipped. Related apps can recreate their caches. User documents, downloads, model libraries, and application profiles are outside the cleanup locations.
 
+On Linux, if another app changes a cache entry during cleanup and prevents its restoration, Unfalter preserves the file and shows the recovery folder in Storage. The folder retains the file's original name. Recovery files stay outside future cleanup selections.
+
 In **Processes**, sort by resident RAM, search by app, PID, or executable path, and filter to review flags or eligible apps. Expand **Process details** to see the executable and parent PID when available. **End process** asks you to confirm a specific process, then rechecks its identity and eligibility. System and other protected processes stay view-only. Review flags identify background apps or unusual observed paths. A process can restart if its launcher remains active, and a stop request can discard unsaved work.
 
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
@@ -46,8 +48,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.0-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.0_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.1-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.1_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.
@@ -69,5 +71,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not generate desktop contracts.' }
 3. Refresh, export the HTML report, and check that the timestamp and measurements match the displayed scan. Open it while offline. Cancel a second save, then try the same filename and verify the original stays intact.
 4. Close Unfalter and verify its desktop process exits. Uninstall it and verify the application menu entry is removed.
 5. On the lower-spec laptop, record cold startup time, scan time, idle RAM including its WebView2 processes, and any visible stalls.
+
+For the action controls, open **Storage → Free up storage**, scan, choose one category, and cancel the first confirmation. Reopen the confirmation when ready to clean it and check the result. In **Processes**, use the **Can end** filter with a supported app open. Save the app's work, choose **End process**, and verify the selected PID after refreshing the list.
 
 The desktop and CLI share a source workspace and ship as separate packages.

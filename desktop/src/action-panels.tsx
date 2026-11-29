@@ -17,6 +17,7 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
   const [pending, setPending] = useState<'scan' | 'clean'>();
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [recoveryPaths, setRecoveryPaths] = useState<string[]>([]);
   const groups = (scan?.preview.groups ?? []).filter((group) => group.observed_files > 0)
     .sort((left, right) => right.observed_bytes - left.observed_bytes);
   const available = groups.filter((group) => group.files > 0);
@@ -32,7 +33,9 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
     setStatus('');
     setError('');
     try {
-      setScan(await invoke<CleanupScan>('scan_storage_cleanup'));
+      const result = await invoke<CleanupScan>('scan_storage_cleanup');
+      setScan(result);
+      setRecoveryPaths((previous) => [...new Set([...previous, ...result.preview.recovery_paths])]);
     } catch (failure) {
       setError(message(failure, 'Unfalter could not scan the temporary files and caches.'));
     } finally {
@@ -53,6 +56,7 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
       }
       setScan(undefined);
       setSelection([]);
+      setRecoveryPaths((previous) => [...new Set([...previous, ...result.recovery_paths])]);
       const skipped = result.files_skipped > 0 ? ` ${integer.format(result.files_skipped)} skipped.` : '';
       setStatus(`Removed ${integer.format(result.files_removed)} files totaling ${formatBytes(result.bytes_removed)}.${skipped}`);
       if (result.files_removed > 0) onCleaned();
@@ -98,6 +102,13 @@ export function CleanupPanel({ onCleaned }: { onCleaned: () => void }) {
       </>}
       {status && <p className="action-note" role="status">{status}</p>}
       {error && <p className="action-note" role="alert">{error}</p>}
+      {recoveryPaths.length > 0 && (
+        <details className="action-note recovery-paths" open>
+          <summary>Cleanup recovery folders</summary>
+          <p>Check these folders for files that could not be returned to their original location. Any retained files keep their original filenames.</p>
+          <ul>{recoveryPaths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+        </details>
+      )}
     </section>
   );
 }

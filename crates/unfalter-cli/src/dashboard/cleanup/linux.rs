@@ -1,5 +1,6 @@
 use std::ffi::{CStr, OsStr};
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rustix::fd::OwnedFd;
 use rustix::fs::{
     AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, ResolveFlags, Stat, fstat, mkdirat, open,
-    openat, openat2, renameat_with, unlinkat,
+    openat, openat2, renameat_with, statat, unlinkat,
 };
 
 use super::{Stamp, valid_name};
@@ -21,6 +22,48 @@ const RESOLVE: ResolveFlags = ResolveFlags::BENEATH
     .union(ResolveFlags::NO_SYMLINKS)
     .union(ResolveFlags::NO_XDEV);
 static STAGING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+pub(super) const RECOVERY_PREFIX: &str = ".unfalter-cleanup-";
+pub(super) type DirectoryIdentity = (u64, u64);
+
+pub(super) enum Removal {
+    Removed,
+    Skipped,
+    Retained(String),
+}
+
+struct Scope<'a> {
+    home: &'a Path,
+    relative: &'a Path,
+    identity: DirectoryIdentity,
+}
+
+impl Scope<'_> {
+    fn still_contains(&self, original: &Directory, staged: Option<&Staging>) -> bool {
+        let check = || -> io::Result<bool> {
+            let profile = Directory::anchor(self.home)?;
+            let parent = profile.open_folder(self.relative)?;
+            if parent.identity()? != self.identity || original.identity()? != self.identity {
+                return Ok(false);
+            }
+            if let Some(staged) = staged {
+                if profile.identity()? != staged.profile.identity()? {
+                    return Ok(false);
+                }
+                let named_stage = profile.open_folder(Path::new(&staged.name))?;
+                return Ok(named_stage.identity()? == staged.directory.identity()?);
+            }
+            Ok(true)
+        };
+        check().unwrap_or(false)
+    }
+}
+
+struct Staging {
+    name: String,
+    profile: Directory,
+    directory: Directory,
+    initial_path: PathBuf,
+}
 
 pub(super) fn profile() -> io::Result<PathBuf> {
     // SAFETY: reading the real and effective IDs has no preconditions.
@@ -127,49 +170,107 @@ impl Directory {
         Ok(file_stamp(fstat(&fd)?, self.owner))
     }
 
-    pub(super) fn remove(&self, name: &OsStr, expected: &Stamp) -> io::Result<bool> {
-        if self.file_stamp(name)?.as_ref() != Some(expected) {
-            return Ok(false);
+    pub(super) fn identity(&self) -> io::Result<DirectoryIdentity> {
+        let info = fstat(&self.fd)?;
+        Ok((info.st_dev, info.st_ino))
+    }
+
+    fn path(&self) -> io::Result<PathBuf> {
+        std::fs::read_link(format!("/proc/self/fd/{}", self.fd.as_raw_fd()))
+    }
+
+    pub(super) fn recovery_path(&self, name: &OsStr) -> io::Result<Option<String>> {
+        let directory = self.open_folder(Path::new(name))?;
+        let mut has_entries = false;
+        directory.visit_names(|_| {
+            has_entries = true;
+            false
+        })?;
+        has_entries
+            .then(|| {
+                directory
+                    .path()
+                    .map(|path| path.to_string_lossy().into_owned())
+            })
+            .transpose()
+    }
+
+    pub(super) fn remove(
+        &self,
+        home: &Path,
+        relative: &Path,
+        parent_identity: DirectoryIdentity,
+        name: &OsStr,
+        expected: &Stamp,
+    ) -> io::Result<Removal> {
+        let scope = Scope {
+            home,
+            relative,
+            identity: parent_identity,
+        };
+        if self.file_stamp(name)?.as_ref() != Some(expected) || !scope.still_contains(self, None) {
+            return Ok(Removal::Skipped);
         }
-        // Stage into a private directory first. The name may change after the check above,
-        // so test the exact file again after it has been moved out of the cache directory.
+        let staged = Self::create_staging(home)?;
+        let result = if scope.still_contains(self, Some(&staged)) {
+            renameat_with(
+                &self.fd,
+                name,
+                &staged.directory.fd,
+                name,
+                RenameFlags::NOREPLACE,
+            )
+            .map(|_| self.finish_staged(&scope, &staged, name, expected))
+            .map_err(io::Error::from)
+        } else {
+            Ok(Removal::Skipped)
+        };
+        // A file that could not be restored stays in the private staging folder.
+        if let (Ok(current), Ok(expected)) = (
+            staged.profile.open_folder(Path::new(&staged.name)),
+            staged.directory.identity(),
+        ) && current
+            .identity()
+            .is_ok_and(|identity| identity == expected)
+        {
+            let _ = unlinkat(&staged.profile.fd, &staged.name, AtFlags::REMOVEDIR);
+        }
+        result
+    }
+
+    fn create_staging(home: &Path) -> io::Result<Staging> {
+        // A cache app can rotate its entire directory, so keep quarantine at the profile root.
+        let profile = Self::anchor(home)?;
+        let initial_parent = profile.path()?;
         let sequence = STAGING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?;
-        let staging_name = format!(
-            ".unfalter-cleanup-{}-{:x}-{sequence:x}",
+        let name = format!(
+            "{RECOVERY_PREFIX}{}-{:x}-{sequence:x}",
             std::process::id(),
             now.as_nanos()
         );
-        mkdirat(
-            &self.fd,
-            &staging_name,
-            Mode::RUSR | Mode::WUSR | Mode::XUSR,
-        )?;
-        let result = self.remove_staged(name, expected, &staging_name);
-        // A file that could not be restored stays in the private staging folder.
-        let _ = unlinkat(&self.fd, &staging_name, AtFlags::REMOVEDIR);
-        result
+        mkdirat(&profile.fd, &name, Mode::RUSR | Mode::WUSR | Mode::XUSR)?;
+        let directory = profile.open_folder(Path::new(&name))?;
+        Ok(Staging {
+            initial_path: initial_parent.join(&name),
+            name,
+            profile,
+            directory,
+        })
     }
 
-    fn remove_staged(
+    fn finish_staged(
         &self,
+        scope: &Scope<'_>,
+        staged: &Staging,
         name: &OsStr,
         expected: &Stamp,
-        staging_name: &str,
-    ) -> io::Result<bool> {
-        let staging = self.open_folder(Path::new(staging_name))?;
-        renameat_with(
-            &self.fd,
-            name,
-            &staging.fd,
-            "candidate",
-            RenameFlags::NOREPLACE,
-        )?;
-        let same = staging
-            .file_stamp(OsStr::new("candidate"))
-            .is_ok_and(|current| {
+    ) -> Removal {
+        // Rename updates ctime. Recheck every other previewed property and reject hard links.
+        let same = scope.still_contains(self, Some(staged))
+            && staged.directory.file_stamp(name).is_ok_and(|current| {
                 current.is_some_and(|current| {
                     current.device == expected.device
                         && current.identity == expected.identity
@@ -178,17 +279,31 @@ impl Directory {
                         && current.links == 1
                 })
             });
-        if same && unlinkat(&staging.fd, "candidate", AtFlags::empty()).is_ok() {
-            return Ok(true);
+        if same && unlinkat(&staged.directory.fd, name, AtFlags::empty()).is_ok() {
+            return Removal::Removed;
         }
-        renameat_with(
-            &staging.fd,
-            "candidate",
+        if renameat_with(
+            &staged.directory.fd,
+            name,
             &self.fd,
             name,
             RenameFlags::NOREPLACE,
-        )?;
-        Ok(false)
+        )
+        .is_ok()
+        {
+            return Removal::Skipped;
+        }
+        if matches!(
+            statat(&staged.directory.fd, name, AtFlags::SYMLINK_NOFOLLOW),
+            Err(rustix::io::Errno::NOENT)
+        ) {
+            return Removal::Skipped;
+        }
+        let path = staged
+            .directory
+            .path()
+            .unwrap_or_else(|_| staged.initial_path.clone());
+        Removal::Retained(path.to_string_lossy().into_owned())
     }
 }
 
@@ -208,4 +323,127 @@ fn file_stamp(info: Stat, owner: u32) -> Option<Stamp> {
         bytes: u64::try_from(info.st_size).ok()?,
         links: info.st_nlink,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::dashboard::cleanup::{category, scan_from};
+
+    fn fixture(home: &Path) -> io::Result<(PathBuf, Directory, Stamp)> {
+        let cache = home.join("cache");
+        fs::create_dir(&cache)?;
+        fs::write(cache.join("cache.bin"), b"approved")?;
+        let directory = Directory::anchor(home)?.open_folder(Path::new("cache"))?;
+        let stamp = directory
+            .file_stamp(OsStr::new("cache.bin"))?
+            .ok_or(io::ErrorKind::InvalidData)?;
+        Ok((cache, directory, stamp))
+    }
+
+    #[test]
+    fn conflicting_restore_retains_the_replacement_under_its_original_name() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let (cache, directory, stamp) = fixture(home.path())?;
+        let scope = Scope {
+            home: home.path(),
+            relative: Path::new("cache"),
+            identity: directory.identity()?,
+        };
+        let staged = Directory::create_staging(home.path())?;
+        fs::rename(cache.join("cache.bin"), home.path().join("approved-copy"))?;
+        fs::write(cache.join("cache.bin"), b"replacement")?;
+        fs::rename(
+            cache.join("cache.bin"),
+            staged.initial_path.join("cache.bin"),
+        )?;
+        fs::write(cache.join("cache.bin"), b"collision")?;
+
+        let result = directory.finish_staged(&scope, &staged, OsStr::new("cache.bin"), &stamp);
+        let Removal::Retained(recovery) = result else {
+            panic!("expected retained recovery file")
+        };
+        assert_eq!(Path::new(&recovery), staged.initial_path);
+        assert_eq!(fs::read(cache.join("cache.bin"))?, b"collision");
+        assert_eq!(
+            fs::read(Path::new(&recovery).join("cache.bin"))?,
+            b"replacement"
+        );
+        let preview = scan_from(
+            home.path().to_owned(),
+            vec![category("cache", "Fixture", "", vec!["cache".into()])],
+        )?;
+        assert_eq!(preview.display().recovery_paths, vec![recovery]);
+        Ok(())
+    }
+
+    #[test]
+    fn moved_parent_refuses_staging_and_reports_a_conflicting_recovery_at_its_live_path()
+    -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let (cache, directory, stamp) = fixture(home.path())?;
+        let scope = Scope {
+            home: home.path(),
+            relative: Path::new("cache"),
+            identity: directory.identity()?,
+        };
+        let name = OsStr::new("cache.bin");
+        let staged = Directory::create_staging(home.path())?;
+        fs::rename(cache.join(name), staged.initial_path.join(name))?;
+        let moved = home.path().join("moved");
+        fs::rename(&cache, &moved)?;
+        fs::create_dir(&cache)?;
+        fs::write(cache.join(name), b"new scoped entry")?;
+        fs::write(moved.join(name), b"collision")?;
+
+        let result = directory.finish_staged(&scope, &staged, name, &stamp);
+        let Removal::Retained(recovery) = result else {
+            panic!("expected retained moved file")
+        };
+        let recovered = home.path().join(&staged.name);
+        assert_eq!(Path::new(&recovery), recovered);
+        assert_eq!(fs::read(recovered.join(name))?, b"approved");
+        assert_eq!(fs::read(cache.join(name))?, b"new scoped entry");
+        let preview = scan_from(
+            home.path().to_owned(),
+            vec![category("cache", "Fixture", "", vec!["cache".into()])],
+        )?;
+        assert_eq!(preview.display().recovery_paths, vec![recovery]);
+        let live = directory
+            .file_stamp(name)?
+            .ok_or(io::ErrorKind::InvalidData)?;
+        assert!(matches!(
+            directory.remove(home.path(), scope.relative, scope.identity, name, &live)?,
+            Removal::Skipped
+        ));
+        assert_eq!(fs::read(moved.join(name))?, b"collision");
+        assert_eq!(fs::read_dir(&moved)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_staged_file_is_skipped_without_a_recovery_path() -> io::Result<()> {
+        let home = tempfile::tempdir()?;
+        let (cache, directory, stamp) = fixture(home.path())?;
+        let scope = Scope {
+            home: home.path(),
+            relative: Path::new("cache"),
+            identity: directory.identity()?,
+        };
+        let name = OsStr::new("cache.bin");
+        let staged = Directory::create_staging(home.path())?;
+        assert!(matches!(
+            directory.finish_staged(&scope, &staged, name, &stamp),
+            Removal::Skipped
+        ));
+        assert_eq!(fs::read(cache.join(name))?, b"approved");
+        let preview = scan_from(
+            home.path().to_owned(),
+            vec![category("cache", "Fixture", "", vec!["cache".into()])],
+        )?;
+        assert!(preview.display().recovery_paths.is_empty());
+        Ok(())
+    }
 }

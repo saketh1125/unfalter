@@ -116,6 +116,10 @@ mod fixture {
             self.0.id()
         }
 
+        pub(super) fn is_running(&mut self) -> io::Result<bool> {
+            self.0.try_wait().map(|status| status.is_none())
+        }
+
         pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {

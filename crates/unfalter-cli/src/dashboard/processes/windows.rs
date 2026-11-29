@@ -187,6 +187,14 @@ pub(super) fn list() -> io::Result<Vec<ProcessEntry>> {
 }
 
 pub(super) fn stop(pid: u32, expected: &str) -> io::Result<()> {
+    stop_with_policy(pid, expected, |image| Roots::read().known_app(image))
+}
+
+fn stop_with_policy(
+    pid: u32,
+    expected: &str,
+    approved: impl FnOnce(&Path) -> bool,
+) -> io::Result<()> {
     let entries = enumerate()?;
     if ancestor_ids(&entries).contains(&pid) {
         return Err(protected());
@@ -200,7 +208,7 @@ pub(super) fn stop(pid: u32, expected: &str) -> io::Result<()> {
     }
     // SAFETY: The current-process pseudohandle is valid for the duration of this call.
     let current = read_owner(unsafe { GetCurrentProcess() });
-    if !Roots::read().known_app(&identity.image)
+    if !approved(&identity.image)
         || !current
             .as_ref()
             .zip(read_owner(handle))
@@ -415,6 +423,7 @@ mod tests {
     #[test]
     fn native_stop_ends_only_the_disposable_child() -> io::Result<()> {
         let mut child = DisposableChild::launch()?;
+        let mut bystander = DisposableChild::launch()?;
         let process = open(
             child.pid(),
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
@@ -424,8 +433,24 @@ mod tests {
         let denial = stop_process(child.pid(), &identity.key())
             .expect_err("The test harness is not an allowlisted app");
         assert_eq!(denial.kind(), io::ErrorKind::PermissionDenied);
-        request_stop(process.as_raw_handle())?;
+        let exact_fixture = |path: &Path| path == identity.image;
+        let stale = stop_with_policy(child.pid(), "stale", exact_fixture)
+            .expect_err("A stale creation identity must not authorize a stop");
+        assert_eq!(stale.kind(), io::ErrorKind::NotFound);
+        assert!(child.is_running()?);
+        // SAFETY: The current-process pseudohandle is valid for the duration of this call.
+        let current = read_owner(unsafe { GetCurrentProcess() }).ok_or_else(protected)?;
+        if current.permits(&current) {
+            stop_with_policy(child.pid(), &identity.key(), exact_fixture)?;
+        } else {
+            let denied = stop_with_policy(child.pid(), &identity.key(), exact_fixture)
+                .expect_err("The stop path requires a standard interactive caller");
+            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
+            eprintln!("Caller is elevated or noninteractive. Testing only native delivery.");
+            request_stop(process.as_raw_handle())?;
+        }
         assert_eq!(child.wait()?.code(), Some(1));
+        assert!(bystander.is_running()?);
         Ok(())
     }
 

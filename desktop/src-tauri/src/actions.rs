@@ -124,8 +124,13 @@ pub(super) async fn end_process(
             .filter(|character| !character.is_control())
             .take(120)
             .collect();
+        let effect = if cfg!(windows) {
+            "Windows will force-end this one process. Save your work first."
+        } else {
+            "Linux will send a stop signal to this one process. Save your work first."
+        };
         let prompt = format!(
-            "End {} (PID {pid})?\n\n{}\n\nSave your work before ending an app.",
+            "End {} (PID {pid})?\n\n{}\n\n{effect}",
             name,
             process
                 .path

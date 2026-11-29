@@ -26,6 +26,7 @@ const MIN_AGE: Duration = Duration::from_secs(24 * 3600);
 pub struct CleanupPreview {
     pub groups: Vec<CleanupGroup>,
     pub truncated: bool,
+    pub recovery_paths: Vec<String>,
 }
 
 /// A supported class of disposable files.
@@ -48,6 +49,7 @@ pub struct CleanupOutcome {
     pub bytes_removed: u64,
     pub files_removed: u64,
     pub files_skipped: u64,
+    pub recovery_paths: Vec<String>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -66,6 +68,8 @@ struct Candidate {
     directory: PathBuf,
     name: std::ffi::OsString,
     stamp: Stamp,
+    #[cfg(target_os = "linux")]
+    parent_identity: platform::DirectoryIdentity,
 }
 
 /// A private set of scanned paths and identities. Only the grouped totals are exposed.
@@ -236,7 +240,10 @@ fn scan_from(home: PathBuf, categories: Vec<Category>) -> io::Result<CleanupPlan
         entries: 0,
         candidates: Vec::new(),
         truncated: false,
+        recovery_paths: Vec::new(),
     };
+    #[cfg(target_os = "linux")]
+    scan.scan_profile_recovery(&anchor);
     let mut groups = Vec::with_capacity(categories.len());
     for category in categories {
         let mut group = category.group;
@@ -263,6 +270,7 @@ fn scan_from(home: PathBuf, categories: Vec<Category>) -> io::Result<CleanupPlan
         preview: CleanupPreview {
             groups,
             truncated: scan.truncated,
+            recovery_paths: scan.recovery_paths,
         },
         created: Instant::now(),
         home,
@@ -277,10 +285,40 @@ struct Scan {
     entries: usize,
     candidates: Vec<Candidate>,
     truncated: bool,
+    recovery_paths: Vec<String>,
 }
 
 #[cfg(any(windows, target_os = "linux"))]
 impl Scan {
+    #[cfg(target_os = "linux")]
+    fn scan_profile_recovery(&mut self, profile: &platform::Directory) {
+        let result = profile.visit_names(|name| {
+            if self.limit_reached() {
+                return false;
+            }
+            self.entries += 1;
+            self.observe_recovery(profile, name);
+            true
+        });
+        self.truncated |= result.is_err();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn observe_recovery(&mut self, directory: &platform::Directory, name: &OsStr) -> bool {
+        if !name
+            .as_encoded_bytes()
+            .starts_with(platform::RECOVERY_PREFIX.as_bytes())
+        {
+            return false;
+        }
+        match directory.recovery_path(name) {
+            Ok(Some(path)) if self.recovery_paths.len() < 100 => self.recovery_paths.push(path),
+            Ok(None) => {}
+            _ => self.truncated = true,
+        }
+        true
+    }
+
     fn limit_reached(&mut self) -> bool {
         let over_limit = self.entries >= MAX_ENTRIES
             || self.candidates.len() >= MAX_FILES
@@ -298,6 +336,14 @@ impl Scan {
         summary: &mut CleanupGroup,
         depth: usize,
     ) {
+        #[cfg(target_os = "linux")]
+        let parent_identity = match directory.identity() {
+            Ok(identity) => identity,
+            Err(_) => {
+                self.truncated = true;
+                return;
+            }
+        };
         let mut inaccessible = false;
         let listed = directory.visit_names(|name| {
             if self.limit_reached() {
@@ -305,7 +351,7 @@ impl Scan {
             }
             self.entries += 1;
             #[cfg(target_os = "linux")]
-            if name.as_encoded_bytes().starts_with(b".unfalter-cleanup-") {
+            if self.observe_recovery(directory, name) {
                 return true;
             }
             if let Ok(Some(stamp)) = directory.file_stamp(name) {
@@ -318,6 +364,8 @@ impl Scan {
                         directory: relative.to_owned(),
                         name: name.to_owned(),
                         stamp,
+                        #[cfg(target_os = "linux")]
+                        parent_identity,
                     });
                 }
             } else {
@@ -388,11 +436,34 @@ fn apply_from(plan: CleanupPlan, groups: &[String], home: &Path) -> io::Result<C
         if !groups.contains(&plan.preview.groups[candidate.group].id) {
             continue;
         }
+        let scoped = candidate.base.join(&candidate.directory);
+        #[cfg(windows)]
         let removed = Instant::now() < deadline
             && anchor
-                .open_folder(&candidate.base.join(&candidate.directory))
+                .open_folder(&scoped)
                 .and_then(|folder| folder.remove(&candidate.name, &candidate.stamp))
                 .unwrap_or(false);
+        #[cfg(target_os = "linux")]
+        let removed = if Instant::now() < deadline && outcome.recovery_paths.is_empty() {
+            match anchor.open_folder(&scoped).and_then(|folder| {
+                folder.remove(
+                    home,
+                    &scoped,
+                    candidate.parent_identity,
+                    &candidate.name,
+                    &candidate.stamp,
+                )
+            }) {
+                Ok(platform::Removal::Removed) => true,
+                Ok(platform::Removal::Retained(path)) => {
+                    outcome.recovery_paths.push(path);
+                    false
+                }
+                Ok(platform::Removal::Skipped) | Err(_) => false,
+            }
+        } else {
+            false
+        };
         if removed {
             outcome.files_removed += 1;
             outcome.bytes_removed = outcome.bytes_removed.saturating_add(candidate.stamp.bytes);
