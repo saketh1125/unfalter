@@ -15,6 +15,8 @@ In **Processes**, sort by resident RAM, search by app, PID, or executable path, 
 
 On Windows, open **Startup & Background** to search entries from supported Run and RunOnce registry keys, Startup folders, and visible sign-in tasks. Expand **Source coverage** to check which sources Unfalter could read. An entry describes configuration. Use **View running processes** for a live process list or **Open Windows Startup Apps** to manage entries through Windows. Linux collection is pending.
 
+On Windows, open **Performance → Record slowdown → Start recording** and reproduce the slowdown. The recording samples CPU, available and committed memory, paging, disk latency, and the top readable CPU processes for about 30 seconds. Select an interval to inspect its readings. Missing counters and disk intervals without completed operations show as **Unavailable**. Use **Cancel recording** to discard an active capture. Leaving Performance also discards the recording. The capture stays in memory and Linux collection is pending.
+
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
@@ -50,8 +52,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.3.1-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.3.1_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.2-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.2_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

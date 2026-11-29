@@ -2,6 +2,7 @@ mod battery;
 pub mod cleanup;
 mod maintenance;
 pub mod processes;
+pub mod slowdown;
 pub mod startup;
 mod storage;
 

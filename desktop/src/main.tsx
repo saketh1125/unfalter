@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { CleanupPanel, ProcessPanel } from './action-panels';
+import { SlowdownPanel } from './slowdown-panel';
 import { StartupPanel } from './startup-panel';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
 import { formatBytes as bytes } from './display';
@@ -269,7 +270,7 @@ function MemoryChart({ samples }: { samples: Observation[] }) {
   );
 }
 
-function Performance({ initial, openProcesses }: { initial?: Observation; openProcesses: () => void }) {
+function Performance({ initial, platform, openProcesses }: { initial?: Observation; platform?: string; openProcesses: () => void }) {
   const [running, setRunning] = useState(false);
   const [samples, setSamples] = useState<Observation[]>([]);
   const [error, setError] = useState('');
@@ -296,18 +297,21 @@ function Performance({ initial, openProcesses }: { initial?: Observation; openPr
   }, [running]);
 
   return (
-    <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
-      <div className="performance-toolbar">
-        <strong>{memoryValue(current)}</strong>
-        <div className="toolbar">
-          <button className="button" onClick={() => setRunning(!running)}><Icon name="Performance" />{running ? 'Stop live sampling' : 'Start live sampling'}</button>
-          <button className="button" onClick={openProcesses}><Icon name="Processes" />Free up RAM</button>
+    <>
+      <SlowdownPanel platform={platform} onStarted={() => setRunning(false)} />
+      <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
+        <div className="performance-toolbar">
+          <strong>{memoryValue(current)}</strong>
+          <div className="toolbar">
+            <button className="button" onClick={() => setRunning(!running)}><Icon name="Performance" />{running ? 'Stop live sampling' : 'Start live sampling'}</button>
+            <button className="button" onClick={openProcesses}><Icon name="Processes" />Free up RAM</button>
+          </div>
         </div>
-      </div>
-      {!!error && <p className="panel-message" role="status">{error}</p>}
-      <MemoryChart samples={samples} />
-      {current && <p className="coverage"><span className="dot" /><code>{current.source}</code></p>}
-    </Panel>
+        {!!error && <p className="panel-message" role="status">{error}</p>}
+        <MemoryChart samples={samples} />
+        {current && <p className="coverage"><span className="dot" /><code>{current.source}</code></p>}
+      </Panel>
+    </>
   );
 }
 
@@ -315,7 +319,7 @@ const sectionCopy: Record<Section, string> = {
   Overview: 'Storage, battery, and memory readings from this machine.',
   Storage: 'Volume capacity, drive health, and your system’s maintenance tools.',
   Battery: 'Current charge, capacity health, and cycle counts when available.',
-  Performance: 'Watch the system’s memory readings change in real time.',
+  Performance: 'Record a slowdown or watch memory readings in real time.',
   Processes: 'See what is running, how much RAM it uses, and its parent process where available.',
   'Startup & Background': 'See apps and tasks configured to start with Windows or at sign-in.',
 };
@@ -387,7 +391,7 @@ function App() {
           {section === 'Overview' && <Overview snapshot={snapshot} go={go} />}
           {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} onCleaned={() => void refresh()} />}
           {section === 'Battery' && <Battery snapshot={snapshot} />}
-          {section === 'Performance' && <Performance initial={snapshot?.memory} openProcesses={() => go('Processes')} />}
+          {section === 'Performance' && <Performance initial={snapshot?.memory} platform={snapshot?.maintenance.platform} openProcesses={() => go('Processes')} />}
           {section === 'Processes' && <ProcessPanel onStopped={() => void refresh()} memorySummary={snapshot?.memory.quality === 'VALID' ? `${memoryValue(snapshot.memory)} · ${memoryLabel(snapshot.memory)}` : undefined} />}
           {section === 'Startup & Background' && <StartupPanel openProcesses={() => go('Processes')} />}
         </div>

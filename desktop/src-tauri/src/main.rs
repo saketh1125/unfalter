@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod slowdown;
 
 use std::io;
 use std::sync::{Arc, Mutex, TryLockError};
@@ -129,6 +130,7 @@ fn main() -> tauri::Result<()> {
     app.manage(CurrentSnapshot::default())
         .manage(actions::CleanupState::default())
         .manage(actions::ProcessAction::default())
+        .manage(slowdown::CaptureState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             refresh_dashboard,
@@ -140,7 +142,9 @@ fn main() -> tauri::Result<()> {
             actions::read_processes,
             actions::end_process,
             read_startup,
-            open_startup_settings
+            open_startup_settings,
+            slowdown::start_slowdown,
+            slowdown::cancel_slowdown
         ])
         .run(tauri::generate_context!())
 }
