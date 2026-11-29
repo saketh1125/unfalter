@@ -8,6 +8,9 @@ const metrics = [
   { key: 'available_memory_bytes', label: 'Available RAM', unit: '', changeUnit: '' },
   { key: 'commit_percent', label: 'Memory commit', unit: '%', changeUnit: ' pp' },
   { key: 'pages_input_per_sec', label: 'Pages read from disk', unit: ' pages/s', changeUnit: ' pages/s' },
+  { key: 'memory_pressure_percent', label: 'Memory stall time', unit: '%', changeUnit: ' pp' },
+  { key: 'io_pressure_percent', label: 'I/O stall time', unit: '%', changeUnit: ' pp' },
+  { key: 'swap_pages_in_per_sec', label: 'Pages read from swap', unit: ' pages/s', changeUnit: ' pages/s' },
   { key: 'disk_read_latency_ms', label: 'Disk read latency', unit: ' ms', changeUnit: ' ms' },
   { key: 'disk_write_latency_ms', label: 'Disk write latency', unit: ' ms', changeUnit: ' ms' },
 ] as const satisfies readonly { key: Metric['metric']; label: string; unit: string; changeUnit: string }[];
@@ -72,12 +75,22 @@ function ObservedProcesses({ label, capture }: { label: string; capture: Slowdow
   );
 }
 
-export function SlowdownComparison({ before, after }: { before: SlowdownCapture; after: SlowdownCapture }) {
+export function SlowdownComparison({ before, after, linux }: { before: SlowdownCapture; after: SlowdownCapture; linux: boolean }) {
   const powerChanged = before.power_source === 'changed' || after.power_source === 'changed';
   const powerUnknown = before.power_source === 'unknown' || after.power_source === 'unknown';
   const powerMismatch = !powerChanged && !powerUnknown && before.power_source !== after.power_source;
   const durationMismatch = Math.abs(before.elapsed_ms - after.elapsed_ms) > 5_000;
   const showChanges = !powerChanged && !powerUnknown && !powerMismatch && !durationMismatch;
+  const visibleMetrics = metrics.filter(({ key }) => {
+    switch (key) {
+      case 'memory_pressure_percent':
+      case 'io_pressure_percent':
+      case 'swap_pages_in_per_sec': return linux;
+      case 'commit_percent':
+      case 'pages_input_per_sec': return !linux;
+      default: return true;
+    }
+  });
 
   return (
     <section className="slowdown-comparison" aria-labelledby="slowdown-comparison-title">
@@ -101,7 +114,7 @@ export function SlowdownComparison({ before, after }: { before: SlowdownCapture;
       <div className="slowdown-comparison-table-wrap" role="region" aria-label="Comparison table" tabIndex={0}>
         <table className="slowdown-comparison-table" aria-label="Median measurements and available sample counts">
           <thead><tr><th scope="col">Metric</th><th scope="col">Before</th><th scope="col">After</th><th scope="col" aria-label="Change, after minus before">Change</th></tr></thead>
-          <tbody>{metrics.map((metric) => {
+          <tbody>{visibleMetrics.map((metric) => {
             const beforeValue = before.summary.metrics.find(({ metric: key }) => key === metric.key);
             const afterValue = after.summary.metrics.find(({ metric: key }) => key === metric.key);
             const beforeMedian = beforeValue?.median;

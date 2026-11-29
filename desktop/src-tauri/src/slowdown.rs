@@ -25,8 +25,8 @@ pub(super) fn start_slowdown(
     window: WebviewWindow,
     result: Channel<CaptureResult>,
 ) -> Result<u32, &'static str> {
-    if !cfg!(windows) {
-        return Err("Slowdown recording is currently available on Windows.");
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Err("Slowdown recording is unavailable on this platform.");
     }
     let state = window.state::<CaptureState>();
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);

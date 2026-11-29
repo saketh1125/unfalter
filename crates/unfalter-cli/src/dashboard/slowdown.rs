@@ -2,7 +2,7 @@ use std::io;
 use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use unfalter_core::baseline::PowerState;
 
 mod summary;
@@ -10,6 +10,8 @@ pub use summary::{
     SlowdownMetric, SlowdownMetricId, SlowdownProcessPeak, SlowdownSummary, summarize,
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
@@ -36,7 +38,7 @@ pub enum SlowdownPower {
     Unknown,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn capture_power(states: impl IntoIterator<Item = PowerState>) -> SlowdownPower {
     use PowerState::{Ac, Battery, Unknown};
 
@@ -67,6 +69,9 @@ pub struct SlowdownSample {
     pub committed_memory_bytes: Option<f64>,
     pub commit_limit_bytes: Option<f64>,
     pub pages_input_per_sec: Option<f64>,
+    pub swap_pages_in_per_sec: Option<f64>,
+    pub memory_pressure_percent: Option<f64>,
+    pub io_pressure_percent: Option<f64>,
     pub disk_read_latency_ms: Option<f64>,
     pub disk_write_latency_ms: Option<f64>,
     pub top_processes: Option<Vec<SlowdownProcess>>,
@@ -81,12 +86,15 @@ pub struct SlowdownProcess {
     pub cpu_percent: f64,
 }
 
-/// Record a short Windows telemetry window in memory. Cancellation discards the readings.
+/// Record a short native telemetry window in memory. Cancellation discards the readings.
 pub fn record_slowdown(cancel: &AtomicBool) -> io::Result<SlowdownCapture> {
     #[cfg(windows)]
     return windows::record(cancel);
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return linux::record(cancel);
+
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = cancel;
         Err(io::ErrorKind::Unsupported.into())

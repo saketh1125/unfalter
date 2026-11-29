@@ -29,6 +29,9 @@ pub enum SlowdownMetricId {
     AvailableMemoryBytes,
     CommitPercent,
     PagesInputPerSec,
+    SwapPagesInPerSec,
+    MemoryPressurePercent,
+    IoPressurePercent,
     DiskReadLatencyMs,
     DiskWriteLatencyMs,
 }
@@ -49,6 +52,9 @@ pub fn summarize(samples: &[SlowdownSample]) -> SlowdownSummary {
         AvailableMemoryBytes,
         CommitPercent,
         PagesInputPerSec,
+        SwapPagesInPerSec,
+        MemoryPressurePercent,
+        IoPressurePercent,
         DiskReadLatencyMs,
         DiskWriteLatencyMs,
     ]
@@ -61,6 +67,9 @@ pub fn summarize(samples: &[SlowdownSample]) -> SlowdownSummary {
                 AvailableMemoryBytes => sample.available_memory_bytes,
                 CommitPercent => commit_percent(sample),
                 PagesInputPerSec => sample.pages_input_per_sec,
+                SwapPagesInPerSec => sample.swap_pages_in_per_sec,
+                MemoryPressurePercent => sample.memory_pressure_percent.filter(valid_percent),
+                IoPressurePercent => sample.io_pressure_percent.filter(valid_percent),
                 DiskReadLatencyMs => sample.disk_read_latency_ms,
                 DiskWriteLatencyMs => sample.disk_write_latency_ms,
             })
@@ -146,6 +155,9 @@ mod tests {
             committed_memory_bytes: None,
             commit_limit_bytes: None,
             pages_input_per_sec: None,
+            swap_pages_in_per_sec: None,
+            memory_pressure_percent: None,
+            io_pressure_percent: None,
             disk_read_latency_ms: None,
             disk_write_latency_ms: None,
             top_processes: None,
@@ -228,6 +240,31 @@ mod tests {
         assert_eq!(measurement(&summary, CommitPercent), (Some(50.0), 2));
         assert_eq!(measurement(&summary, DiskReadLatencyMs), (Some(6.0), 2));
         assert_eq!(measurement(&summary, DiskWriteLatencyMs), (Some(1.0), 2));
+    }
+
+    #[test]
+    fn linux_pressure_and_swap_remain_distinct_from_windows_paging() {
+        let summary = summarize(&[
+            SlowdownSample {
+                swap_pages_in_per_sec: Some(0.0),
+                memory_pressure_percent: Some(25.0),
+                io_pressure_percent: Some(101.0),
+                ..sample()
+            },
+            SlowdownSample {
+                swap_pages_in_per_sec: Some(4.0),
+                io_pressure_percent: Some(10.0),
+                ..sample()
+            },
+        ]);
+        use SlowdownMetricId::*;
+        assert_eq!(measurement(&summary, PagesInputPerSec), (None, 0));
+        assert_eq!(measurement(&summary, SwapPagesInPerSec), (Some(2.0), 2));
+        assert_eq!(
+            measurement(&summary, MemoryPressurePercent),
+            (Some(25.0), 1)
+        );
+        assert_eq!(measurement(&summary, IoPressurePercent), (Some(10.0), 1));
     }
 
     #[test]
