@@ -3,6 +3,10 @@ const COMMANDS: &[&str] = &[
     "save_dashboard",
     "read_memory",
     "open_storage_utility",
+    "scan_storage_cleanup",
+    "clean_storage",
+    "read_processes",
+    "end_process",
 ];
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

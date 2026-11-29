@@ -1,11 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { CleanupPanel, ProcessPanel } from './action-panels';
 import type { BatteryDetail, DashboardSnapshot, DriveDetail, Observation } from './contracts';
+import { formatBytes as bytes } from './display';
 import icon from '../src-tauri/icons/icon.png';
 import './styles.css';
 
-const sections = ['Overview', 'Storage', 'Battery', 'Performance'] as const;
+const sections = ['Overview', 'Storage', 'Battery', 'Performance', 'Processes'] as const;
 type Section = (typeof sections)[number];
 type Glyph = Section | 'Refresh' | 'Export' | 'Arrow' | 'Check' | 'Warning';
 
@@ -14,6 +16,7 @@ const paths: Record<Glyph, ReactNode> = {
   Storage: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 13h18m-14 3h1m4 0h1"/></>,
   Battery: <><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4M6 11v2m4-2v2m4-2v2"/></>,
   Performance: <path d="M2 12h5l3-7 4 14 3-7h5"/>,
+  Processes: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h1m3 0h6M7 12h1m3 0h6M7 16h1m3 0h6"/></>,
   Refresh: <><path d="M20 7v5h-5M4 17v-5h5"/><path d="M20 12a8 8 0 0 0-13-6M4 12a8 8 0 0 0 13 6"/></>,
   Export: <path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>,
   Arrow: <path d="M8 4l8 8-8 8"/>,
@@ -33,12 +36,6 @@ const volumeId = 'volume.available_ratio';
 
 function rate(value: number | null | undefined) {
   return value == null ? unknown : percent.format(value / 100);
-}
-
-function bytes(value: number | null | undefined) {
-  if (value == null) return unknown;
-  const divisor = 1024 ** 3;
-  return value >= 1024 ** 4 ? `${number.format(value / 1024 ** 4)} TiB` : `${number.format(value / divisor)} GiB`;
 }
 
 function memoryLabel(sample?: Observation) {
@@ -157,7 +154,7 @@ function Overview({ snapshot, go }: { snapshot?: DashboardSnapshot; go: (section
   );
 }
 
-function Storage({ snapshot, selected, setSelected }: { snapshot?: DashboardSnapshot; selected: string; setSelected: (id: string) => void }) {
+function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: DashboardSnapshot; selected: string; setSelected: (id: string) => void; onCleaned: () => void }) {
   const [error, setError] = useState('');
   const [opening, setOpening] = useState(false);
   const drives = snapshot?.storage.drives ?? [];
@@ -184,6 +181,7 @@ function Storage({ snapshot, selected, setSelected }: { snapshot?: DashboardSnap
           {volume?.reason && <p className="quiet">{friendly(volume.reason)}</p>}
         </div>
       </Panel>
+      <CleanupPanel onCleaned={onCleaned} />
       <Panel title="Physical drives" description="Health and counters reported by each drive or the operating system.">
         {!!drive ? <>
           <DeviceSelector options={drives} selected={drive.id} onSelect={setSelected} />
@@ -269,7 +267,7 @@ function MemoryChart({ samples }: { samples: Observation[] }) {
   );
 }
 
-function Performance({ initial }: { initial?: Observation }) {
+function Performance({ initial, openProcesses }: { initial?: Observation; openProcesses: () => void }) {
   const [running, setRunning] = useState(false);
   const [samples, setSamples] = useState<Observation[]>([]);
   const [error, setError] = useState('');
@@ -299,7 +297,10 @@ function Performance({ initial }: { initial?: Observation }) {
     <Panel title={memoryLabel(current)} description={current?.unit === 'percent' ? 'Percentage of time some tasks stalled on memory, averaged over 10 seconds.' : 'Physical memory currently available to the system.'}>
       <div className="performance-toolbar">
         <strong>{memoryValue(current)}</strong>
-        <button className="button" onClick={() => setRunning(!running)}><Icon name="Performance" />{running ? 'Stop live sampling' : 'Start live sampling'}</button>
+        <div className="toolbar">
+          <button className="button" onClick={() => setRunning(!running)}><Icon name="Performance" />{running ? 'Stop live sampling' : 'Start live sampling'}</button>
+          <button className="button" onClick={openProcesses}><Icon name="Processes" />Free up RAM</button>
+        </div>
       </div>
       {!!error && <p className="panel-message" role="status">{error}</p>}
       <MemoryChart samples={samples} />
@@ -313,6 +314,7 @@ const sectionCopy: Record<Section, string> = {
   Storage: 'Volume capacity, drive health, and your system’s maintenance tools.',
   Battery: 'Current charge, capacity health, and cycle counts when available.',
   Performance: 'Watch the system’s memory readings change in real time.',
+  Processes: 'See what is running, how much RAM it uses, and its parent process where available.',
 };
 
 function actionError(error: unknown, fallback: string) {
@@ -380,9 +382,10 @@ function App() {
         {error && <p className="alert" role="alert"><Icon name="Warning" />{error}</p>}
         <div key={section} className="view">
           {section === 'Overview' && <Overview snapshot={snapshot} go={go} />}
-          {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} />}
+          {section === 'Storage' && <Storage snapshot={snapshot} selected={driveId} setSelected={setDriveId} onCleaned={() => void refresh()} />}
           {section === 'Battery' && <Battery snapshot={snapshot} />}
-          {section === 'Performance' && <Performance initial={snapshot?.memory} />}
+          {section === 'Performance' && <Performance initial={snapshot?.memory} openProcesses={() => go('Processes')} />}
+          {section === 'Processes' && <ProcessPanel onStopped={() => void refresh()} memorySummary={snapshot?.memory.quality === 'VALID' ? `${memoryValue(snapshot.memory)} · ${memoryLabel(snapshot.memory)}` : undefined} />}
         </div>
       </main>
     </div>

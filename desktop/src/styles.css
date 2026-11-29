@@ -173,6 +173,44 @@ h3 { font-size: .95rem; overflow-wrap: anywhere; }
 .chart-reading span { color: var(--muted); }
 .panel-message { padding: 0 1rem .7rem; }
 
+.action-header, .action-totals, .action-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem .9rem;
+}
+.action-totals, .action-note, .action-footer, .process-filters { padding: .7rem 1rem; font-size: .78rem; }
+.action-totals { color: var(--muted); }
+.action-totals strong, .action-note[role] { color: var(--text); }
+.action-note, .action-footer p { color: var(--muted); line-height: 1.5; }
+.cleanup-list, .process-list { list-style: none; padding: 0; }
+.cleanup-row, .process-row {
+  display: grid;
+  align-items: center;
+  gap: .45rem .75rem;
+  border-top: 1px solid var(--line);
+  padding: .72rem 1rem;
+  font-size: .8rem;
+}
+.cleanup-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.cleanup-row:has(input:enabled) { cursor: pointer; }
+.cleanup-row:has(input:enabled):hover { background: var(--raised); }
+.cleanup-row input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--solid); }
+.cleanup-row small { display: block; margin-top: .28rem; color: var(--muted); line-height: 1.4; }
+.cleanup-size { white-space: nowrap; text-align: right; }
+.action-footer { border-top: 1px solid var(--line); }
+.process-filters { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
+.process-filters label { display: grid; flex: 1 1 10rem; gap: .35rem; color: var(--muted); }
+.process-filters input, .process-filters select { min-height: 2.2rem; padding: .45rem .6rem; width: 100%; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: .4rem; }
+.process-row { grid-template-columns: minmax(0, 1fr) 7.4rem 7.5rem; }
+.process-info > .quiet { margin-left: .55rem; }
+.process-info strong, .process-info code { overflow-wrap: anywhere; }
+.process-info details, .process-review { margin-top: .34rem; color: var(--muted); font-size: .75rem; }
+.process-info summary { cursor: pointer; }
+.process-info code { display: block; padding: .4rem 0; }
+.process-memory, .process-protected { text-align: right; }
+
 @keyframes reveal { from { opacity: .72; } to { opacity: 1; } }
 @media (max-width: 760px) {
   .application { display: block; }
@@ -187,6 +225,8 @@ h3 { font-size: .95rem; overflow-wrap: anywhere; }
   .metric-card { min-height: 7rem; padding: .67rem .59rem; }
   .metric-heading { font-size: .73rem; gap: .3rem; }
   .metric-heading > svg { width: 14px; height: 14px; }
+  .process-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .process-row .button, .process-protected { grid-column: 2; justify-self: end; }
 }
 @media (prefers-reduced-motion: reduce) {
   .view { animation: none; }

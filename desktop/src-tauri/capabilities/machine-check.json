@@ -1,6 +1,9 @@
 {
   "identifier": "machine-check",
-  "description": "Read local diagnostics, save the displayed report, and open the native drive utility.",
+  "description": "Read local diagnostics and request confirmed desktop actions.",
   "windows": ["main"],
-  "permissions": ["allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility"]
+  "permissions": [
+    "allow-refresh-dashboard", "allow-save-dashboard", "allow-read-memory", "allow-open-storage-utility",
+    "allow-scan-storage-cleanup", "allow-clean-storage", "allow-read-processes", "allow-end-process"
+  ]
 }

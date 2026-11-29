@@ -3,11 +3,11 @@
   "bundle": {
     "linux": {
       "deb": {
-        "depends": ["xdg-desktop-portal"],
+        "depends": ["xdg-desktop-portal", "zenity"],
         "files": { "/usr/share/doc/unfalter-desktop/LICENSE": "../../LICENSE" }
       },
       "rpm": {
-        "depends": ["xdg-desktop-portal"],
+        "depends": ["xdg-desktop-portal", "zenity"],
         "files": { "/usr/share/licenses/unfalter-desktop/LICENSE": "../../LICENSE" }
       }
     }

@@ -1,5 +1,7 @@
 mod battery;
+pub mod cleanup;
 mod maintenance;
+pub mod processes;
 mod storage;
 
 use std::io::{self, Write};

@@ -7,6 +7,10 @@ Unfalter Desktop opens to a live local overview. Select a card or a sidebar item
 - **Performance** shows a foreground memory chart. Windows reports available physical memory. Linux reports memory pressure with a 10-second kernel averaging window. Sampling stops when you leave the view.
 - **Export HTML** saves the displayed scan as a self-contained system report. It preserves any existing destination file.
 
+In **Storage → Free up storage**, scan for temporary files and supported browser, desktop app, and package download caches. Review the estimated size and file count for each category. Select categories and confirm **Clean selected** in the system dialog. Unfalter permanently removes the eligible files from that scan and reports files and logical bytes removed, plus any files skipped. Related apps can recreate their caches. User documents, downloads, model libraries, and application profiles are outside the cleanup locations.
+
+In **Processes**, sort by resident RAM, search by app, PID, or executable path, and filter to review flags or eligible apps. Expand **Process details** to see the executable and parent PID when available. **End process** asks you to confirm a specific process, then rechecks its identity and eligibility. System and other protected processes stay view-only. Review flags identify background apps or unusual observed paths. A process can restart if its launcher remains active, and a stop request can discard unsaved work.
+
 The app works offline once installed and runs as a standard user. Use the Storage view to open Windows Optimize Drives for SSD TRIM and HDD defragmentation. On Linux the view shows `fstrim.timer` status where available and opens GNOME Disks when installed. Drive changes remain in the system tools.
 
 The dashboard bundles the Latin Roboto Mono variable font for offline use. Other glyphs use the system monospace fallback. The [font license](licenses/Roboto-Mono-OFL.txt) is included in the installers.
@@ -26,7 +30,7 @@ The MSI is in the workspace's `target/x86_64-pc-windows-msvc/release/bundle/msi/
 
 ## Build the Linux RPM and DEB
 
-The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use the installed GTK 3 and WebKitGTK 4.1 and the desktop's XDG file picker portal. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI.
+The Linux candidate workflow uses Ubuntu 22.04 x64 as its build baseline. This covers the library baseline for Zorin OS 17 as well as the newer Zorin OS 18 base. The packages use GTK 3 and WebKitGTK 4.1, the XDG file picker portal, and Zenity for native action confirmations. The desktop package and executable are named `unfalter-desktop` so they can coexist with the `unfalter` CLI.
 
 Use the commands below on an Ubuntu 22.04 x64 build host with Node 24.11.0 and Rustup installed.
 
@@ -42,8 +46,8 @@ The bundles are in the workspace's `target/x86_64-unknown-linux-gnu/release/bund
 
 ```sh
 sha256sum --check SHA256SUMS
-sudo dnf install ./unfalter-desktop-0.2.1-1.x86_64.rpm  # Fedora
-sudo apt install ./unfalter-desktop_0.2.1_amd64.deb     # Zorin OS
+sudo dnf install ./unfalter-desktop-0.3.0-1.x86_64.rpm  # Fedora
+sudo apt install ./unfalter-desktop_0.3.0_amd64.deb     # Zorin OS
 ```
 
 Run the packaged workflow from the application menu, with Fedora first and Zorin OS second. `sudo dnf remove unfalter-desktop` or `sudo apt remove unfalter-desktop` removes the corresponding desktop package. The CLI has a separate package name.

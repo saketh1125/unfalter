@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
+
 use std::io;
 use std::sync::{Arc, Mutex, TryLockError};
 
@@ -99,12 +101,18 @@ fn main() -> tauri::Result<()> {
         Ok(())
     });
     app.manage(CurrentSnapshot::default())
+        .manage(actions::CleanupState::default())
+        .manage(actions::ProcessAction::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             refresh_dashboard,
             save_dashboard,
             read_memory,
-            open_storage_utility
+            open_storage_utility,
+            actions::scan_storage_cleanup,
+            actions::clean_storage,
+            actions::read_processes,
+            actions::end_process
         ])
         .run(tauri::generate_context!())
 }
