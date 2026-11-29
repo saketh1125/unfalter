@@ -71,6 +71,9 @@ jobs:
           [[ $(dpkg-deb -f "${debs[0]}" Package) == unfalter-desktop ]]
           [[ $(dpkg-deb -f "${debs[0]}" Architecture) == amd64 ]]
           [[ $(rpm -qp --qf '%{NAME} %{ARCH}' "${rpms[0]}") == 'unfalter-desktop x86_64' ]]
+          dpkg-deb -f "${debs[0]}" Depends | grep -F 'libssl3 | libssl3t64'
+          rpm -qpR "${rpms[0]}" | grep -Fx 'libssl.so.3()(64bit)'
+          rpm -qpR "${rpms[0]}" | grep -Fx 'libcrypto.so.3()(64bit)'
           dpkg-deb --fsys-tarfile "${debs[0]}" | tar -tf - | grep -Ex '(\./)?usr/bin/unfalter-desktop'
           rpm -qpl "${rpms[0]}" | grep -Fx '/usr/bin/unfalter-desktop'
           dpkg-deb --fsys-tarfile "${debs[0]}" | tar -tf - | grep -E '(^|/)usr/share/applications/[^/]+\.desktop$'

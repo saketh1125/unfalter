@@ -12,7 +12,9 @@ timeout --kill-after=5s 30s runuser -u nobody -- env \
   xvfb-run -a dbus-run-session -- bash -eu -c '
     /usr/bin/unfalter-desktop &
     app=$!
-    trap "kill $app 2>/dev/null || true; wait $app || true" EXIT
-    xdotool search --sync --onlyvisible --name "^Unfalter$"
+    xdotool search --sync --onlyvisible --name "^Unfalter$" &
+    window_search=$!
+    trap "kill $app $window_search 2>/dev/null || true; wait $app $window_search || true" EXIT
+    wait -n "$app" "$window_search"
     kill -0 "$app"
   '
