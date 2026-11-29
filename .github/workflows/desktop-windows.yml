@@ -2,6 +2,8 @@ name: Desktop Windows candidate
 
 on:
   push:
+    tags:
+      - 'v0.3.8-preview.1'
     paths:
       - 'desktop/**'
       - 'crates/**'
@@ -61,3 +63,48 @@ jobs:
           name: unfalter-desktop-windows-x64-candidate
           path: dist/windows-gui/
           if-no-files-found: error
+
+  publish-preview:
+    name: Attest and publish Windows preview
+    if: github.repository == 'saketh1125/unfalter' && github.ref == 'refs/tags/v0.3.8-preview.1'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      INSTALLER: Unfalter_0.3.8_x64_en-US.msi
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unfalter-desktop-windows-x64-candidate
+          path: publish
+      - name: Verify the installer checksum
+        working-directory: publish
+        run: |
+          tr -d '\r' < SHA256SUMS > candidate.sha256
+          sha256sum -- "$INSTALLER" > SHA256SUMS
+          diff -u candidate.sha256 SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
+        with:
+          subject-path: publish/${{ env.INSTALLER }}
+          create-storage-record: false
+      - name: Verify the attestation and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$ATTESTATION_BUNDLE" "publish/$INSTALLER.sigstore.json"
+          gh attestation verify "publish/$INSTALLER" --repo "$GITHUB_REPOSITORY" \
+            --bundle "publish/$INSTALLER.sigstore.json" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop-windows.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" "publish/$INSTALLER" publish/SHA256SUMS \
+            "publish/$INSTALLER.sigstore.json" --verify-tag --prerelease --latest=false \
+            --title "Unfalter Desktop 0.3.8 Windows Preview 1" \
+            --notes-file docs/releases/v0.3.8-preview.1.md
