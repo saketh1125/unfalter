@@ -1,0 +1,57 @@
+name: Publish Stable Desktop Windows 0.3.8
+
+on:
+  push:
+    branches:
+      - codex/publish-windows-0.3.8
+    paths:
+      - .github/workflows/publish-desktop-windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-0.3.8
+
+jobs:
+  publish:
+    if: github.repository == 'saketh1125/unfalter'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW: v0.3.8-preview.1
+      TAG: v0.3.8-windows
+      BUILD_COMMIT: 2d42ee07b7ecc7b59f13fd1f290c0644be692e7a
+      INSTALLER: Unfalter_0.3.8_x64_en-US.msi
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Download and verify the exact preview installer
+        run: |
+          set -euo pipefail
+          preview_ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIEW" --jq '.object.sha')
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$preview_ref" |
+            jq -e --arg commit "$BUILD_COMMIT" '.object.type == "commit" and .object.sha == $commit'
+          gh release download "$PREVIEW" --repo "$GITHUB_REPOSITORY" --dir publish \
+            --pattern "$INSTALLER" --pattern SHA256SUMS --pattern "$INSTALLER.sigstore.json"
+          cd publish
+          printf '%s  %s\n' \
+            8e13fe631de903ef8203b6e95dcd8dc1afa3ef11c401bc76babb265beaeb164a "$INSTALLER" \
+            bd8518fdf2326004e9eff344d08385e3d0df4b1ae4677ad773f5335cb6b338f6 SHA256SUMS \
+            631c94df334e2f5c6d096eeb7919472e5e748d2d9255a3b43a300bf1a36f1567 "$INSTALLER.sigstore.json" |
+            sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          gh attestation verify "$INSTALLER" --repo "$GITHUB_REPOSITORY" \
+            --bundle "$INSTALLER.sigstore.json" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop-windows.yml" \
+            --source-ref "refs/tags/$PREVIEW" --source-digest "$BUILD_COMMIT"
+      - name: Publish Windows as the latest stable release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "publish/$INSTALLER" publish/SHA256SUMS "publish/$INSTALLER.sigstore.json" \
+            --repo "$GITHUB_REPOSITORY" --target "$BUILD_COMMIT" --latest \
+            --title "Unfalter Desktop 0.3.8 for Windows" --notes-file docs/releases/v0.3.8-windows.md
