@@ -22,7 +22,7 @@ pub use unfalter_core::Observation;
 use crate::{MachineCheck, report};
 pub use battery::{BatteryDetail, BatterySnapshot};
 pub use maintenance::{StorageMaintenance, open_drive_utility};
-pub use storage::{DriveDetail, StorageSnapshot};
+pub use storage::{DriveDetail, LinuxDriveDetails, StorageSnapshot};
 
 static STORAGE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static BATTERY_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -115,6 +115,19 @@ impl DashboardSnapshot {
                     }
                 }),
             )?;
+            if let Some(details) = &drive.linux {
+                optional_line(out, "SMART source", details.smart_source, "")?;
+                optional_line(
+                    out,
+                    "SMART updated (Unix time)",
+                    details.smart_updated_seconds,
+                    "",
+                )?;
+                optional_line(out, "Temperature source", details.temperature_source, "")?;
+                optional_line(out, "Available spare", details.spare_percent, "%")?;
+                optional_line(out, "Media/data integrity errors", details.media_errors, "")?;
+                optional_line(out, "Unsafe shutdowns", details.unsafe_shutdowns, "")?;
+            }
             writeln!(out, "</dl></article>")?;
         }
         if let Some(schedule) = &self.maintenance.trim_schedule {
@@ -166,6 +179,43 @@ impl DashboardSnapshot {
                 "Design capacity",
                 metric(battery.design_capacity, &unit),
             )?;
+            if let Some(details) = &battery.linux {
+                optional_line(out, "Remaining energy", details.remaining_energy_wh, " Wh")?;
+                optional_line(
+                    out,
+                    "Remaining charge",
+                    details.remaining_charge_mah,
+                    " mAh",
+                )?;
+                optional_line(out, "Voltage", details.voltage_v, " V")?;
+                optional_line(
+                    out,
+                    "Minimum design voltage",
+                    details.design_voltage_v,
+                    " V",
+                )?;
+                optional_line(out, "Temperature", details.temperature_c, " °C")?;
+                optional_line(out, "Chemistry", details.technology.as_deref(), "")?;
+                optional_line(
+                    out,
+                    "Charge start threshold",
+                    details.charge_start_percent,
+                    "%",
+                )?;
+                optional_line(out, "Charge end threshold", details.charge_end_percent, "%")?;
+                optional_line(
+                    out,
+                    "Estimated time to empty",
+                    details.time_to_empty_seconds,
+                    " s",
+                )?;
+                optional_line(
+                    out,
+                    "Estimated time to full",
+                    details.time_to_full_seconds,
+                    " s",
+                )?;
+            }
             writeln!(out, "</dl></article>")?;
         }
         writeln!(out, "<h2>Memory</h2><dl>")?;
@@ -180,6 +230,18 @@ impl DashboardSnapshot {
 
 fn metric(value: Option<impl std::fmt::Display>, unit: &str) -> String {
     value.map_or_else(|| "Unavailable".into(), |value| format!("{value}{unit}"))
+}
+
+fn optional_line(
+    out: &mut impl Write,
+    label: &str,
+    value: Option<impl std::fmt::Display>,
+    unit: &str,
+) -> io::Result<()> {
+    if let Some(value) = value {
+        line(out, label, format!("{value}{unit}"))?;
+    }
+    Ok(())
 }
 
 fn percentage(value: Option<f64>) -> String {
@@ -267,6 +329,11 @@ mod tests {
                     power_cycles: Some(9),
                     temperature_c: None,
                     trim_supported: Some(true),
+                    linux: Some(LinuxDriveDetails {
+                        smart_source: Some("UDisks SMART cache"),
+                        spare_percent: Some(100),
+                        ..Default::default()
+                    }),
                 }],
                 source: "fixture",
                 coverage: "partial",
@@ -281,6 +348,11 @@ mod tests {
                     full_charge: None,
                     design_capacity: None,
                     capacity_unit: None,
+                    linux: Some(battery::LinuxBatteryDetails {
+                        voltage_v: Some(17.2),
+                        time_to_empty_seconds: Some(3600),
+                        ..Default::default()
+                    }),
                 }],
                 source: "fixture",
                 coverage: "partial",

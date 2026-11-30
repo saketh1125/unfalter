@@ -48,6 +48,18 @@ pub struct DriveDetail {
     pub power_cycles: Option<u64>,
     pub temperature_c: Option<i64>,
     pub trim_supported: Option<bool>,
+    pub linux: Option<LinuxDriveDetails>,
+}
+
+#[derive(Default, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct LinuxDriveDetails {
+    pub smart_source: Option<&'static str>,
+    pub smart_updated_seconds: Option<u64>,
+    pub temperature_source: Option<&'static str>,
+    pub spare_percent: Option<u8>,
+    pub media_errors: Option<u64>,
+    pub unsafe_shutdowns: Option<u64>,
 }
 
 impl DriveDetail {
@@ -63,6 +75,7 @@ impl DriveDetail {
             power_cycles: None,
             temperature_c: None,
             trim_supported: None,
+            linux: None,
         }
     }
 }

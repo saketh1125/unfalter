@@ -45,6 +45,7 @@ pub fn sample_linux_health() -> LinuxHealth {
         temperature_source: thermal
             .and_then(|reading| reading.value_c.map(|_| reading.source.into_owned())),
         power_profile,
+        cpu_governor: platform::cpu_governor(),
     }
 }
 

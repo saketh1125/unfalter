@@ -153,6 +153,22 @@ pub struct BatteryDetail {
     pub full_charge: Option<u64>,
     pub design_capacity: Option<u64>,
     pub capacity_unit: Option<&'static str>,
+    pub linux: Option<LinuxBatteryDetails>,
+}
+
+#[derive(Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "desktop-contracts", derive(ts_rs::TS))]
+pub struct LinuxBatteryDetails {
+    pub remaining_energy_wh: Option<f64>,
+    pub remaining_charge_mah: Option<f64>,
+    pub voltage_v: Option<f64>,
+    pub design_voltage_v: Option<f64>,
+    pub temperature_c: Option<f64>,
+    pub technology: Option<String>,
+    pub charge_start_percent: Option<u8>,
+    pub charge_end_percent: Option<u8>,
+    pub time_to_empty_seconds: Option<u64>,
+    pub time_to_full_seconds: Option<u64>,
 }
 
 impl BatteryDetail {
@@ -172,6 +188,7 @@ impl BatteryDetail {
             health_percent,
             cycle_count,
             state: state.map(str::to_owned),
+            linux: None,
             full_charge: capacity.as_ref().map(|reading| reading.full_charge),
             design_capacity: capacity.as_ref().map(|reading| reading.design),
             capacity_unit: capacity.map(|reading| match reading.unit {
@@ -189,6 +206,10 @@ impl BatteryDetail {
             || self.cycle_count.is_some()
             || self.state.is_some()
             || self.full_charge.is_some()
+            || self
+                .linux
+                .as_ref()
+                .is_some_and(|details| *details != LinuxBatteryDetails::default())
     }
 
     fn is_complete(&self) -> bool {

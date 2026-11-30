@@ -21,6 +21,7 @@ pub struct LinuxHealth {
     pub temperature_c: Option<f64>,
     pub temperature_source: Option<String>,
     pub power_profile: Option<String>,
+    pub cpu_governor: Option<String>,
 }
 
 #[derive(Serialize)]

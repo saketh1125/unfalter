@@ -1,7 +1,9 @@
 use std::io::{self, Write};
 
 use ts_rs::{Config, TS};
-use unfalter_cli::dashboard::battery::{BatteryPowerReading, BatteryPowerSample, SleepStudySave};
+use unfalter_cli::dashboard::battery::{
+    BatteryPowerReading, BatteryPowerSample, LinuxBatteryDetails, SleepStudySave,
+};
 use unfalter_cli::dashboard::cleanup::folder_usage::{FolderUsage, FolderUsageRow};
 use unfalter_cli::dashboard::cleanup::{CleanupGroup, CleanupOutcome, CleanupPreview};
 use unfalter_cli::dashboard::linux_health::{LinuxFilesystem, LinuxHealth, LinuxMemory, LinuxZram};
@@ -15,8 +17,8 @@ use unfalter_cli::dashboard::startup::{
     StartupRecoveryStatus, StartupSnapshot, StartupSource, StartupState,
 };
 use unfalter_cli::dashboard::{
-    BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, StorageMaintenance,
-    StorageSnapshot,
+    BatteryDetail, BatterySnapshot, DashboardSnapshot, DriveDetail, LinuxDriveDetails,
+    StorageMaintenance, StorageSnapshot,
 };
 use unfalter_cli::desktop_history::{
     CpuReference, SnapshotComparison, SnapshotHistory, SnapshotMetric, SnapshotMetricId,
@@ -39,8 +41,10 @@ fn main() -> io::Result<()> {
         CheckStatus::decl(&config),
         Failure::decl(&config),
         MachineCheck::decl(&config),
+        LinuxDriveDetails::decl(&config),
         DriveDetail::decl(&config),
         StorageSnapshot::decl(&config),
+        LinuxBatteryDetails::decl(&config),
         BatteryDetail::decl(&config),
         BatterySnapshot::decl(&config),
         BatteryPowerReading::decl(&config),

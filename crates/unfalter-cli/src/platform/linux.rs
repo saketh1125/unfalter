@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
@@ -7,7 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use unfalter_core::baseline::{PowerState, TemperatureReading};
 use unfalter_core::{BatteryReading, BatteryUnit, Probe, ProbeError, Quality, VolumeReading};
 
-use crate::dashboard::BatteryDetail;
+use zbus::blocking::Proxy;
+use zbus::proxy::MethodFlags;
+use zbus::zvariant::OwnedObjectPath;
+
+use crate::dashboard::{BatteryDetail, battery::LinuxBatteryDetails};
+
+use super::linux_dbus::{self, Properties};
 
 pub(super) const VOLUME_SOURCE: &str = "linux.statvfs";
 pub(super) const BATTERY_SOURCE: &str = "linux.power_supply";
@@ -42,11 +50,73 @@ pub(super) fn batteries() -> Vec<Probe<BatteryReading>> {
 }
 
 pub(super) fn battery_details() -> Vec<Probe<BatteryDetail>> {
-    report_batteries(read_battery_detail)
+    let estimates = OnceCell::new();
+    report_batteries(|device| {
+        let Some(mut reading) = read_battery_detail(device)? else {
+            return Ok(None);
+        };
+        if let Some(name) = device.file_name().and_then(|name| name.to_str())
+            && let Some(properties) = estimates.get_or_init(upower_batteries).get(name)
+            && let Some(details) = &mut reading.linux
+        {
+            let estimate = |key| {
+                let seconds = linux_dbus::value::<i64>(properties, key)?;
+                (seconds > 0).then_some(seconds as u64)
+            };
+            match reading.state.as_deref() {
+                Some("Charging") => {
+                    details.time_to_full_seconds = details
+                        .time_to_full_seconds
+                        .or_else(|| estimate("TimeToFull"));
+                }
+                Some("Discharging") => {
+                    details.time_to_empty_seconds = details
+                        .time_to_empty_seconds
+                        .or_else(|| estimate("TimeToEmpty"));
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(reading))
+    })
 }
 
 pub(super) fn battery_power() -> Vec<Probe<Option<f64>>> {
     report_batteries(read_battery_power)
+}
+
+fn upower_batteries() -> HashMap<String, Properties> {
+    const SERVICE: &str = "org.freedesktop.UPower";
+    let Some(bus) = linux_dbus::system_bus() else {
+        return HashMap::new();
+    };
+    let devices: Vec<OwnedObjectPath> =
+        Proxy::new(&bus, SERVICE, "/org/freedesktop/UPower", SERVICE)
+            .and_then(|proxy| {
+                proxy.call_with_flags("EnumerateDevices", MethodFlags::NoAutoStart.into(), &())
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+    devices
+        .into_iter()
+        .take(16)
+        .filter(|path| {
+            path.as_str()
+                .starts_with("/org/freedesktop/UPower/devices/battery_")
+        })
+        .filter_map(|path| {
+            let properties = linux_dbus::properties(
+                &bus,
+                SERVICE,
+                path.as_str(),
+                "org.freedesktop.UPower.Device",
+            )?;
+            let native = linux_dbus::value::<&str>(&properties, "NativePath")?;
+            let name = Path::new(native).file_name()?.to_str()?.to_owned();
+            Some((name, properties))
+        })
+        .collect()
 }
 
 fn read_battery_power(device: &Path) -> io::Result<Option<Option<f64>>> {
@@ -179,6 +249,7 @@ fn read_battery_detail(device: &Path) -> io::Result<Option<BatteryDetail>> {
     let capacity = read_battery_capacity(device).ok();
     let charge_percent = optional_attribute("capacity")
         .and_then(|value| value.trim().parse().ok())
+        .filter(|value| (0.0..=100.0).contains(value))
         .or_else(|| {
             let reading = capacity
                 .as_ref()
@@ -191,18 +262,41 @@ fn read_battery_detail(device: &Path) -> io::Result<Option<BatteryDetail>> {
             let remaining = parse_capacity(&optional_attribute(now)?).ok()?;
             Some((remaining as f64 / reading.full_charge as f64 * 100.0).min(100.0))
         });
-    let cycles = optional_attribute("cycle_count").and_then(|value| parse_capacity(&value).ok());
+    let quantity = |name| parse_capacity(&optional_attribute(name)?).ok();
+    let cycles = quantity("cycle_count").filter(|cycles| *cycles > 0);
     let status = optional_attribute("status");
     let state = status
         .as_deref()
         .map(str::trim)
         .filter(|value| *value != "Unknown");
-    Ok(Some(BatteryDetail::from_readings(
-        capacity,
-        charge_percent,
-        cycles,
-        state,
-    )))
+    let positive = |name| quantity(name).filter(|value| *value > 0);
+    let threshold = |name| {
+        quantity(name)
+            .filter(|value| *value <= 100)
+            .map(|value| value as u8)
+    };
+    let mut detail = BatteryDetail::from_readings(capacity, charge_percent, cycles, state);
+    detail.linux = Some(LinuxBatteryDetails {
+        remaining_energy_wh: quantity("energy_now").map(|value| value as f64 / 1_000_000.0),
+        remaining_charge_mah: quantity("charge_now").map(|value| value as f64 / 1_000.0),
+        voltage_v: positive("voltage_now").map(|value| value as f64 / 1_000_000.0),
+        design_voltage_v: positive("voltage_min_design").map(|value| value as f64 / 1_000_000.0),
+        temperature_c: optional_attribute("temp")
+            .and_then(|value| value.trim().parse::<i32>().ok())
+            .map(|value| f64::from(value) / 10.0),
+        technology: optional_attribute("technology")
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty() && value != "Unknown"),
+        charge_start_percent: threshold("charge_control_start_threshold"),
+        charge_end_percent: threshold("charge_control_end_threshold"),
+        time_to_empty_seconds: (state == Some("Discharging"))
+            .then(|| positive("time_to_empty_now"))
+            .flatten(),
+        time_to_full_seconds: (state == Some("Charging"))
+            .then(|| positive("time_to_full_now"))
+            .flatten(),
+    });
+    Ok(Some(detail))
 }
 
 fn parse_capacity(value: &str) -> io::Result<u64> {
@@ -380,27 +474,49 @@ fn read_linux_power() -> PowerState {
     }
 }
 
-pub(super) fn linux_power_profile() -> String {
-    if let Ok(Some(profile)) = read_attribute(Path::new("/sys/firmware/acpi"), "platform_profile") {
-        let trimmed = profile.trim();
-        return match trimmed {
-            "low-power" => "power_saver".into(),
-            "balanced" => "balanced".into(),
-            "performance" => "performance".into(),
-            other if !other.is_empty() => other.to_ascii_lowercase(),
-            _ => "unknown".into(),
-        };
+fn linux_power_profile() -> String {
+    firmware_power_profile()
+        .or_else(cpu_governor)
+        .unwrap_or_else(|| "unknown".into())
+}
+
+pub(super) fn firmware_power_profile() -> Option<String> {
+    let profile = read_attribute(Path::new("/sys/firmware/acpi"), "platform_profile").ok()??;
+    let profile = profile.trim();
+    match profile {
+        "low-power" => Some("power_saver".into()),
+        "" => None,
+        other => Some(other.to_ascii_lowercase()),
     }
-    if let Ok(Some(gov)) = read_attribute(
+}
+
+pub(crate) fn cpu_governor() -> Option<String> {
+    let governor = read_attribute(
         Path::new("/sys/devices/system/cpu/cpufreq/policy0"),
         "scaling_governor",
-    ) {
-        let trimmed = gov.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_ascii_lowercase();
+    )
+    .ok()??;
+    let governor = governor.trim();
+    (!governor.is_empty()).then(|| governor.to_ascii_lowercase())
+}
+
+pub(super) fn desktop_power_profile() -> Option<String> {
+    let bus = super::linux_dbus::system_bus()?;
+    for (service, path) in [
+        (
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+        ),
+        ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+    ] {
+        if let Some(properties) = super::linux_dbus::properties(&bus, service, path, service)
+            && let Some(profile @ ("power-saver" | "balanced" | "performance")) =
+                super::linux_dbus::value::<&str>(&properties, "ActiveProfile")
+        {
+            return Some(profile.into());
         }
     }
-    "unknown".into()
+    None
 }
 
 pub(super) fn temperature() -> TemperatureReading {
@@ -590,6 +706,11 @@ mod tests {
         for (name, value) in [
             ("type", "Battery\n"),
             ("energy_now", "20\n"),
+            ("voltage_now", "17189000\n"),
+            ("temp", "325\n"),
+            ("technology", "Li-ion\n"),
+            ("charge_control_end_threshold", "80\n"),
+            ("time_to_empty_now", "3600\n"),
             ("energy_full", "40\n"),
             ("energy_full_design", "50\n"),
             ("cycle_count", "0\n"),
@@ -600,8 +721,14 @@ mod tests {
         let reading = read_battery_detail(directory.path()).unwrap().unwrap();
         assert_eq!(reading.charge_percent, Some(50.0));
         assert_eq!(reading.health_percent, Some(80.0));
-        assert_eq!(reading.cycle_count, Some(0));
+        assert_eq!(reading.cycle_count, None);
         assert_eq!(reading.state.as_deref(), Some("Discharging"));
+        let native = reading.linux.unwrap();
+        assert_eq!(native.voltage_v, Some(17.189));
+        assert_eq!(native.temperature_c, Some(32.5));
+        assert_eq!(native.charge_end_percent, Some(80));
+        assert_eq!(native.time_to_empty_seconds, Some(3600));
+        assert_eq!(native.time_to_full_seconds, None);
 
         fs::write(directory.path().join("scope"), "Device\n").unwrap();
         assert!(read_battery_detail(directory.path()).unwrap().is_none());

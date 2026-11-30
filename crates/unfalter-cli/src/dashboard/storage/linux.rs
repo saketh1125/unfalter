@@ -6,12 +6,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use zbus::blocking::{Connection, Proxy};
+use zbus::proxy::MethodFlags;
+use zbus::zvariant::{Array, ObjectPath};
 
-use super::{DriveDetail, StorageSnapshot};
+use crate::platform::linux_dbus::{self, Properties};
+
+use super::{DriveDetail, LinuxDriveDetails, StorageSnapshot};
 
 pub(super) const SOURCE: &str = "linux.sysfs";
 const MAX_DRIVES: usize = 32;
 const MAX_SMART_BYTES: u64 = 65_536;
+const UDISKS: &str = "org.freedesktop.UDisks2";
+const NVME_CONTROLLER: &str = "org.freedesktop.UDisks2.NVMe.Controller";
 const SMART_TIMEOUT: Duration = Duration::from_millis(600);
 
 pub(super) fn probe(deadline: Instant) -> StorageSnapshot {
@@ -29,7 +36,7 @@ pub(super) fn probe(deadline: Instant) -> StorageSnapshot {
         .into_iter()
         .map(Path::new)
         .find(|program| program.is_file());
-    let mut queried_smart = false;
+    let bus = linux_dbus::system_bus();
 
     let drives = devices
         .into_iter()
@@ -57,23 +64,151 @@ pub(super) fn probe(deadline: Instant) -> StorageSnapshot {
             drive.trim_supported =
                 number(&path.join("queue/discard_max_bytes")).map(|bytes| bytes > 0);
 
-            if let Some(program) = smartctl
+            let mut details = LinuxDriveDetails::default();
+            if let Some(bus) = &bus
                 && Instant::now() + SMART_TIMEOUT < deadline
-                && device_is_active(&path)
+            {
+                read_udisks(bus, &mut drive, &mut details);
+            }
+            let active = device_is_active(&path);
+            if (details.smart_source.is_none() || drive.power_cycles.is_none())
+                && let Some(program) = smartctl
+                && Instant::now() + SMART_TIMEOUT < deadline
+                && active
                 && let Some(data) = smart_data(program, &drive.id)
             {
-                queried_smart = true;
+                let had_cached_temperature = drive.temperature_c.is_some();
                 apply_smart(&mut drive, &data);
+                details.smart_source = Some(if details.smart_source.is_some() {
+                    "UDisks SMART cache + smartctl"
+                } else {
+                    "smartctl"
+                });
+                if !had_cached_temperature && drive.temperature_c.is_some() {
+                    details.temperature_source = Some("smartctl");
+                }
             }
+            if active && let Some(temperature) = hwmon_temperature(&path.join("device")) {
+                drive.temperature_c = Some(temperature);
+                details.temperature_source = Some("Linux hwmon");
+            }
+            drive.linux = Some(details);
             Some(drive)
         })
         .collect();
-    let source = if queried_smart {
-        "linux.sysfs+smartctl"
-    } else {
-        SOURCE
+    StorageSnapshot::from_drives(drives, SOURCE, complete)
+}
+
+fn read_udisks(bus: &Connection, drive: &mut DriveDetail, details: &mut LinuxDriveDetails) {
+    let object_id = drive.id.replace('-', "_2d");
+    let block = format!("/org/freedesktop/UDisks2/block_devices/{object_id}");
+    let Some(properties) =
+        linux_dbus::properties(bus, UDISKS, &block, "org.freedesktop.UDisks2.Block")
+    else {
+        return;
     };
-    StorageSnapshot::from_drives(drives, source, complete)
+    let Some(path) = linux_dbus::value::<&ObjectPath<'_>>(&properties, "Drive")
+        .map(ObjectPath::as_str)
+        .filter(|path| path.starts_with("/org/freedesktop/UDisks2/drives/"))
+    else {
+        return;
+    };
+
+    if drive.id.starts_with("nvme") {
+        let Some(properties) = linux_dbus::properties(bus, UDISKS, path, NVME_CONTROLLER) else {
+            return;
+        };
+        let Some(updated) = positive_property(&properties, "SmartUpdated") else {
+            return;
+        };
+        details.smart_source = Some("UDisks SMART cache");
+        details.smart_updated_seconds = Some(updated);
+        drive.health =
+            linux_dbus::value::<&Array<'_>>(&properties, "SmartCriticalWarning").map(|warnings| {
+                if warnings.is_empty() {
+                    "SMART passed"
+                } else {
+                    "SMART warning"
+                }
+                .into()
+            });
+        drive.power_on_hours = positive_property(&properties, "SmartPowerOnHours");
+        drive.temperature_c = linux_dbus::value::<u16>(&properties, "SmartTemperature")
+            .and_then(|kelvin| celsius(f64::from(kelvin)));
+        if let Some(attributes) = Proxy::new(bus, UDISKS, path, NVME_CONTROLLER)
+            .and_then(|proxy| {
+                proxy.call_with_flags::<_, _, Properties>(
+                    "SmartGetAttributes",
+                    MethodFlags::NoAutoStart.into(),
+                    &(Properties::new(),),
+                )
+            })
+            .ok()
+            .flatten()
+        {
+            drive.wear_percent =
+                linux_dbus::value::<u8>(&attributes, "percent_used").map(u64::from);
+            drive.power_cycles = linux_dbus::value(&attributes, "power_cycles");
+            details.spare_percent = linux_dbus::value(&attributes, "avail_spare");
+            details.media_errors = linux_dbus::value(&attributes, "media_errors");
+            details.unsafe_shutdowns = linux_dbus::value(&attributes, "unsafe_shutdowns");
+        }
+    } else {
+        let Some(properties) =
+            linux_dbus::properties(bus, UDISKS, path, "org.freedesktop.UDisks2.Drive.Ata")
+        else {
+            return;
+        };
+        let Some(updated) = positive_property(&properties, "SmartUpdated") else {
+            return;
+        };
+        details.smart_source = Some("UDisks SMART cache");
+        details.smart_updated_seconds = Some(updated);
+        drive.health = linux_dbus::value::<bool>(&properties, "SmartFailing").map(|failing| {
+            if failing {
+                "SMART warning"
+            } else {
+                "SMART passed"
+            }
+            .into()
+        });
+        drive.power_on_hours =
+            positive_property(&properties, "SmartPowerOnSeconds").map(|seconds| seconds / 3600);
+        drive.temperature_c = linux_dbus::value(&properties, "SmartTemperature").and_then(celsius);
+    }
+    if drive.temperature_c.is_some() {
+        details.temperature_source = Some("UDisks SMART cache");
+    }
+}
+
+fn positive_property(properties: &Properties, name: &str) -> Option<u64> {
+    linux_dbus::value(properties, name).filter(|value| *value > 0)
+}
+
+fn celsius(kelvin: f64) -> Option<i64> {
+    (kelvin.is_finite() && kelvin > 0.0).then(|| (kelvin - 273.15).round() as i64)
+}
+
+fn hwmon_temperature(device: &Path) -> Option<i64> {
+    for root in [device.to_path_buf(), device.join("hwmon")] {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for path in entries.flatten().take(64).map(|entry| entry.path()) {
+            if !matches!(
+                read(&path.join("name")).as_deref(),
+                Some("nvme" | "drivetemp")
+            ) {
+                continue;
+            }
+            if let Some(millidegrees) =
+                read(&path.join("temp1_input")).and_then(|value| value.parse::<i32>().ok())
+            {
+                return Some((f64::from(millidegrees) / 1_000.0).round() as i64);
+            }
+        }
+    }
+    None
 }
 
 fn read(path: &Path) -> Option<String> {
@@ -148,23 +283,30 @@ fn smart_data(program: &Path, id: &str) -> Option<Value> {
 
 fn apply_smart(drive: &mut DriveDetail, data: &Value) {
     let nvme = &data["nvme_smart_health_information_log"];
-    drive.health = data["smart_status"]["passed"].as_bool().map(|passed| {
-        if passed {
-            "SMART passed"
-        } else {
-            "SMART warning"
-        }
-        .into()
+    drive.health = drive.health.take().or_else(|| {
+        data["smart_status"]["passed"].as_bool().map(|passed| {
+            if passed {
+                "SMART passed"
+            } else {
+                "SMART warning"
+            }
+            .into()
+        })
     });
-    drive.wear_percent = nvme["percentage_used"].as_u64();
-    drive.power_on_hours = nvme["power_on_hours"]
-        .as_u64()
+    drive.wear_percent = drive
+        .wear_percent
+        .or_else(|| nvme["percentage_used"].as_u64());
+    drive.power_on_hours = drive
+        .power_on_hours
+        .or_else(|| nvme["power_on_hours"].as_u64())
         .or_else(|| data["power_on_time"]["hours"].as_u64());
-    drive.power_cycles = nvme["power_cycles"]
-        .as_u64()
+    drive.power_cycles = drive
+        .power_cycles
+        .or_else(|| nvme["power_cycles"].as_u64())
         .or_else(|| data["power_cycle_count"].as_u64());
-    drive.temperature_c = nvme["temperature"]
-        .as_i64()
+    drive.temperature_c = drive
+        .temperature_c
+        .or_else(|| nvme["temperature"].as_i64())
         .or_else(|| data["temperature"]["current"].as_i64());
 }
 
@@ -172,6 +314,19 @@ fn apply_smart(drive: &mut DriveDetail, data: &Value) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_an_associated_drive_hwmon_sensor() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let sensor = directory.path().join("hwmon0");
+        fs::create_dir(&sensor)?;
+        fs::write(sensor.join("name"), "nvme")?;
+        fs::write(sensor.join("temp1_input"), "35850")?;
+        assert_eq!(hwmon_temperature(directory.path()), Some(36));
+        assert_eq!(celsius(308.0), Some(35));
+        assert_eq!(celsius(0.0), None);
+        Ok(())
+    }
 
     #[test]
     fn smartctl_nvme_data_keeps_power_cycles_separate_from_hours_and_wear() {

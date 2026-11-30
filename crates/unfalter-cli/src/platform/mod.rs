@@ -16,6 +16,8 @@ pub(crate) mod state;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+pub(crate) mod linux_dbus;
+#[cfg(target_os = "linux")]
 use linux as native;
 
 #[cfg(windows)]
@@ -142,9 +144,11 @@ pub(crate) fn current_temperature() -> TemperatureReading {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn linux_power_profile() -> Option<String> {
-    let profile = native::linux_power_profile();
-    (profile != "unknown").then_some(profile)
+    native::desktop_power_profile().or_else(native::firmware_power_profile)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::cpu_governor;
 
 pub(crate) fn benchmark_context(
     workload: &WorkloadSpec,

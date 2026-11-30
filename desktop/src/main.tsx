@@ -149,6 +149,14 @@ function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: Da
   const [opening, setOpening] = useState(false);
   const drives = snapshot?.storage.drives ?? [];
   const drive = drives.find((item) => item.id === selected) ?? drives[0];
+  const linuxDrive = drive?.linux;
+  const driveDetails: [string, string][] = [];
+  if (linuxDrive?.spare_percent != null) driveDetails.push(['Available spare', rate(linuxDrive.spare_percent)]);
+  if (linuxDrive?.media_errors != null) driveDetails.push(['Media/data integrity errors', count(linuxDrive.media_errors)]);
+  if (linuxDrive?.unsafe_shutdowns != null) driveDetails.push(['Unsafe shutdowns', count(linuxDrive.unsafe_shutdowns)]);
+  if (linuxDrive?.smart_source) driveDetails.push(['SMART source', linuxDrive.smart_source]);
+  if (linuxDrive?.smart_updated_seconds != null) driveDetails.push(['SMART last updated', new Date(linuxDrive.smart_updated_seconds * 1000).toLocaleString()]);
+  if (linuxDrive?.temperature_source) driveDetails.push(['Temperature source', linuxDrive.temperature_source]);
   const volume = getVolume(snapshot);
   const maintenance = snapshot?.maintenance;
   const windows = maintenance?.platform === 'windows';
@@ -195,7 +203,9 @@ function Storage({ snapshot, selected, setSelected, onCleaned }: { snapshot?: Da
             ['Power-on hours', count(drive.power_on_hours, ' h')],
             ['Power cycles', count(drive.power_cycles)],
             ['TRIM / discard', drive.trim_supported == null ? unknown : drive.trim_supported ? 'Supported' : 'Unsupported'],
+            ...driveDetails,
           ]} />
+          {linuxDrive && !linuxDrive.smart_source && <p className="quiet">Linux did not expose SMART data for this drive. Direct access may require permission to read the drive.</p>}
         </> : <p className="empty-note">{snapshot ? 'No physical drive readings were available.' : 'Waiting for drive inventory.'}</p>}
         {snapshot && <Coverage source={snapshot.storage.source} coverage={snapshot.storage.coverage} />}
       </Panel>
@@ -222,6 +232,18 @@ function Battery({ snapshot }: { snapshot?: DashboardSnapshot }) {
   const batteries = snapshot?.battery.batteries ?? [];
   const battery = batteries.find((item) => item.id === selected) ?? batteries[0];
   const power = snapshot?.battery.power_source;
+  const linuxBattery = battery?.linux;
+  const linuxDetails: [string, string][] = [];
+  if (linuxBattery?.remaining_energy_wh != null) linuxDetails.push(['Remaining energy', count(linuxBattery.remaining_energy_wh, ' Wh')]);
+  if (linuxBattery?.remaining_charge_mah != null) linuxDetails.push(['Remaining charge', count(linuxBattery.remaining_charge_mah, ' mAh')]);
+  if (linuxBattery?.voltage_v != null) linuxDetails.push(['Voltage', count(linuxBattery.voltage_v, ' V')]);
+  if (linuxBattery?.design_voltage_v != null) linuxDetails.push(['Minimum design voltage', count(linuxBattery.design_voltage_v, ' V')]);
+  if (linuxBattery?.temperature_c != null) linuxDetails.push(['Temperature', count(linuxBattery.temperature_c, ' °C')]);
+  if (linuxBattery?.technology) linuxDetails.push(['Chemistry', linuxBattery.technology]);
+  if (linuxBattery?.charge_start_percent != null) linuxDetails.push(['Charge start threshold', rate(linuxBattery.charge_start_percent)]);
+  if (linuxBattery?.charge_end_percent != null) linuxDetails.push(['Charge end threshold', rate(linuxBattery.charge_end_percent)]);
+  if (linuxBattery?.time_to_empty_seconds != null) linuxDetails.push(['Estimated time to empty', count(Math.ceil(linuxBattery.time_to_empty_seconds / 60), ' min')]);
+  if (linuxBattery?.time_to_full_seconds != null) linuxDetails.push(['Estimated time to full', count(Math.ceil(linuxBattery.time_to_full_seconds / 60), ' min')]);
   return (
     <><Panel title="Battery readings">
       {battery ? <>
@@ -230,9 +252,10 @@ function Battery({ snapshot }: { snapshot?: DashboardSnapshot }) {
         <Details rows={[
           ['Power source', power === 'ac' ? 'Plugged in' : power === 'battery' ? 'Battery' : unknown],
           ['Status', battery.state ? friendly(battery.state) : unknown],
-          ['Charge cycles', count(battery.cycle_count)],
+          ['Charge cycles', linuxBattery && battery.cycle_count == null ? 'Not reported by the battery driver' : count(battery.cycle_count)],
           ['Full-charge capacity', capacity(battery.full_charge, battery.capacity_unit)],
           ['Design capacity', capacity(battery.design_capacity, battery.capacity_unit)],
+          ...linuxDetails,
         ]} />
       </> : <p className="empty-note">{snapshot?.battery.coverage === 'absent' ? 'No battery detected on this machine.' : snapshot ? 'No battery readings were available.' : 'Waiting for battery measurements.'}</p>}
       {snapshot && <Coverage source={snapshot.battery.source} coverage={snapshot.battery.coverage} />}

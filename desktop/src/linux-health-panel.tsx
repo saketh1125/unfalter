@@ -47,7 +47,8 @@ export function LinuxHealthPanel() {
           <div><dt>RAM allocated to zram</dt><dd>{formatBytes(zram.resident_bytes)}</dd></div>
         </>}
         <div><dt>Thermal sensor</dt><dd>{health.temperature_c == null ? 'Unavailable' : `${health.temperature_c.toFixed(1)} °C · ${health.temperature_source === 'linux.hwmon' ? 'hwmon' : 'thermal zone'}`}</dd></div>
-        <div><dt>Power profile or CPU governor</dt><dd>{health.power_profile ?? 'Unavailable'}</dd></div>
+        <div><dt>Power profile</dt><dd>{health.power_profile ?? 'Unavailable'}</dd></div>
+        <div><dt>CPU governor</dt><dd>{health.cpu_governor ?? 'Unavailable'}</dd></div>
       </dl>
       <p className="action-note">Pressure is the share of time at least one task was waiting for that resource, averaged over the last 10 seconds.</p>
     </>}
