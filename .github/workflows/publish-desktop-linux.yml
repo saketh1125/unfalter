@@ -1,0 +1,57 @@
+name: Publish Stable Desktop Linux 0.3.8
+
+on:
+  push:
+    branches:
+      - codex/publish-linux-0.3.8
+    paths:
+      - .github/workflows/publish-desktop-linux.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-0.3.8
+
+jobs:
+  publish:
+    if: github.repository == 'saketh1125/unfalter'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW: v0.3.8-linux-preview.1
+      TAG: v0.3.8-linux
+      BUILD_COMMIT: 53822e9dbe1b00c16f9436ec8a4e33a68e4c7e86
+      RPM: unfalter-desktop-0.3.8-1.x86_64.rpm
+      DEB: unfalter-desktop_0.3.8_amd64.deb
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Download and verify the exact preview assets
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIEW" |
+            jq -e --arg commit "$BUILD_COMMIT" '.object.type == "commit" and .object.sha == $commit'
+          gh release download "$PREVIEW" --repo "$GITHUB_REPOSITORY" --dir publish \
+            --pattern "$RPM" --pattern "$DEB" --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+          cd publish
+          printf '%s  %s\n' \
+            91b5e99510846ad0d9b71978d0101db8ceac977cab09d0de3d51a4461799fd22 "$RPM" \
+            41436d45d6e3513f4602bfec1d925f1c7594cea29fa22a2ac27ea2f1db7f4ed7 "$DEB" \
+            dad98ed069318d615d3aa3582ee1feb001b5608598ae7a85be4fed6d922aaf40 SHA256SUMS \
+            a9fd85603fa358a41d4e99ba46e14a5661fb537f1a3a798b3f0236ac855cf9e6 SHA256SUMS.sigstore.json |
+            sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          gh attestation verify SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --bundle SHA256SUMS.sigstore.json \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-desktop-linux-preview.yml"
+      - name: Publish the stable Linux release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "publish/$RPM" "publish/$DEB" publish/SHA256SUMS publish/SHA256SUMS.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --target "$BUILD_COMMIT" --latest=false \
+            --title "Unfalter Desktop 0.3.8 for Linux" --notes-file docs/releases/v0.3.8-linux.md
