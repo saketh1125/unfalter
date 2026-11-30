@@ -4,7 +4,7 @@ Unfalter is a local-first system longevity utility for Windows and Linux. Machin
 
 Download the `0.2.0` release for Windows or Linux x86-64 from [GitHub Releases](https://github.com/saketh1125/unfalter/releases) (see the [0.2.0 release notes](docs/releases/v0.2.0.md)). The [installation guide](docs/install-and-uninstall.md) covers verifying the download and running it offline.
 
-The [Windows x64 desktop preview](https://github.com/saketh1125/unfalter/releases/tag/v0.3.8-preview.1) adds a graphical dashboard and a notification-area panel. See the [Code signing policy](SECURITY.md#code-signing-policy) for installer provenance and publisher trust.
+Unfalter Desktop 0.3.8 is available for [Windows x64](https://github.com/saketh1125/unfalter/releases/tag/v0.3.8-windows) and [Linux x86-64](https://github.com/saketh1125/unfalter/releases/tag/v0.3.8-linux). The Windows release includes a notification-area panel. See the [Code signing policy](SECURITY.md#code-signing-policy) for installer provenance and publisher trust.
 
 ## Run Machine Check
 

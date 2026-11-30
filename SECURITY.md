@@ -22,7 +22,7 @@ The Sigstore attestation authenticates `SHA256SUMS`. Verify each download agains
 
 ## Code signing policy
 
-The Windows desktop preview publishes an unsigned MSI, a SHA-256 checksum, and a GitHub build attestation for the installer itself. Verify the download using the instructions on the [preview release](https://github.com/saketh1125/unfalter/releases/tag/v0.3.8-preview.1). Windows publisher trust uses Authenticode.
+The Windows desktop release publishes an unsigned MSI, a SHA-256 checksum, and a GitHub build attestation for the installer itself. The stable MSI uses the original attestation from the build that produced it. Verify the download using the instructions on the [Windows release](https://github.com/saketh1125/unfalter/releases/tag/v0.3.8-windows). Windows publisher trust uses Authenticode.
 
 The project is applying for free code signing through SignPath.io and SignPath Foundation. The repository owner, [saketh1125](https://github.com/saketh1125), is responsible for approving signing requests and reviewing outside contributions. Provider attribution will be added after approval.
 
@@ -32,8 +32,9 @@ Diagnostics and history stay local. If you request AI cleanup advice, Unfalter s
 
 | Version | Status |
 | --- | --- |
-| `0.3.8-preview.1` | Windows desktop preview |
-| `0.2.x` | Current release / active development |
+| `0.3.8` | Current desktop release for Windows and Linux |
+| `0.3.8-preview.1` | Superseded Windows desktop preview |
+| `0.2.x` | Current CLI release |
 | `0.1.0-preview.*` | Superseded preview |
 
 ## Reporting a Vulnerability
