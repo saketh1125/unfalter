@@ -1,0 +1,70 @@
+name: Publish Desktop Linux Preview 1
+
+on:
+  push:
+    branches:
+      - codex/publish-linux-0.3.8-preview.1
+    paths:
+      - .github/workflows/publish-desktop-linux-preview.yml
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: desktop-linux-0.3.8-preview.1
+
+jobs:
+  publish:
+    if: github.repository == 'saketh1125/unfalter'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.3.8-linux-preview.1
+      BUILD_RUN: '46355961079'
+      BUILD_COMMIT: 53822e9dbe1b00c16f9436ec8a4e33a68e4c7e86
+      ARTIFACT: '15348084081'
+      ARTIFACT_SHA256: 9741b7ccd3e79e02375fefc4f23e106f6866442ef21754499ed37a257e4ec625
+      RPM: unfalter-desktop-0.3.8-1.x86_64.rpm
+      DEB: unfalter-desktop_0.3.8_amd64.deb
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify and extract the tested packages
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg commit "$BUILD_COMMIT" '.head_sha == $commit and .status == "completed" and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" |
+            jq -e --arg commit "$BUILD_COMMIT" --arg digest "sha256:$ARTIFACT_SHA256" --argjson run "$BUILD_RUN" \
+              '.expired == false and .digest == $digest and .workflow_run.head_sha == $commit and .workflow_run.id == $run'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/candidate.zip"
+          printf '%s  %s\n' "$ARTIFACT_SHA256" "$RUNNER_TEMP/candidate.zip" | sha256sum --check --strict
+          unzip -j "$RUNNER_TEMP/candidate.zip" SHA256SUMS "$RPM" "$DEB" -d publish
+          cd publish
+          sha256sum --check --strict SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 2
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
+        with:
+          subject-path: publish/SHA256SUMS
+          create-storage-record: false
+      - name: Verify the attestation and publish
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$ATTESTATION_BUNDLE" publish/SHA256SUMS.sigstore.json
+          gh attestation verify publish/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+            --bundle publish/SHA256SUMS.sigstore.json \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-desktop-linux-preview.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          gh release create "$TAG" "publish/$RPM" "publish/$DEB" publish/SHA256SUMS publish/SHA256SUMS.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --target "$BUILD_COMMIT" --prerelease --latest=false \
+            --title "Unfalter Desktop 0.3.8 Linux Preview 1" --notes-file docs/releases/v0.3.8-linux-preview.1.md
