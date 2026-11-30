@@ -404,70 +404,60 @@ pub(super) fn linux_power_profile() -> String {
 }
 
 pub(super) fn temperature() -> TemperatureReading {
+    read_temperature(
+        Path::new("/sys/class/hwmon"),
+        Path::new("/sys/class/thermal"),
+    )
+}
+
+fn read_temperature(hwmon: &Path, thermal_zones: &Path) -> TemperatureReading {
     let mut saw_denied = false;
-    if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+    let mut fallback = None;
+    for (root, label, input, source) in [
+        (hwmon, "name", "temp1_input", "linux.hwmon"),
+        (thermal_zones, "type", "temp", "linux.thermal_zone"),
+    ] {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
         let mut sorted: Vec<_> = entries.take(MAX_SUPPLIES).flatten().collect();
-        sorted.sort_unstable_by_key(|e| e.file_name());
+        sorted.sort_unstable_by_key(|entry| entry.file_name());
         for entry in sorted {
             let dir = entry.path();
-            let name = match read_attribute(&dir, "name") {
-                Ok(Some(n)) => n.trim().to_ascii_lowercase(),
-                Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+            let name = match read_attribute(&dir, label) {
+                Ok(Some(name)) => name.trim().to_ascii_lowercase(),
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
                     saw_denied = true;
                     continue;
                 }
                 _ => continue,
             };
-            if matches!(
-                name.as_str(),
-                "coretemp" | "k10temp" | "zenpower" | "thinkpad" | "acpitz"
-            ) {
-                match read_attribute(&dir, "temp1_input") {
-                    Ok(Some(raw)) => {
-                        if let Ok(millideg) = raw.trim().parse::<i64>() {
-                            return TemperatureReading::valid(
-                                millideg as f64 / 1000.0,
-                                "linux.hwmon",
-                            );
+            let cpu = if root == hwmon {
+                matches!(name.as_str(), "coretemp" | "k10temp" | "zenpower")
+            } else {
+                name.contains("x86_pkg_temp") || name.contains("cpu")
+            };
+            let generic = name == "acpitz" || (root == hwmon && name == "thinkpad");
+            if !cpu && (!generic || fallback.is_some()) {
+                continue;
+            }
+            match read_attribute(&dir, input) {
+                Ok(Some(raw)) => {
+                    if let Ok(millideg) = raw.trim().parse::<i64>() {
+                        let reading = TemperatureReading::valid(millideg as f64 / 1000.0, source);
+                        if cpu {
+                            return reading;
                         }
+                        fallback = Some(reading);
                     }
-                    Err(e) if e.kind() == ErrorKind::PermissionDenied => saw_denied = true,
-                    _ => {}
                 }
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => saw_denied = true,
+                _ => {}
             }
         }
     }
-    if let Ok(entries) = fs::read_dir("/sys/class/thermal") {
-        let mut sorted: Vec<_> = entries.take(MAX_SUPPLIES).flatten().collect();
-        sorted.sort_unstable_by_key(|e| e.file_name());
-        for entry in sorted {
-            let dir = entry.path();
-            let zone_type = match read_attribute(&dir, "type") {
-                Ok(Some(t)) => t.trim().to_ascii_lowercase(),
-                Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                    saw_denied = true;
-                    continue;
-                }
-                _ => continue,
-            };
-            if zone_type.contains("x86_pkg_temp")
-                || zone_type == "acpitz"
-                || zone_type.contains("cpu")
-            {
-                match read_attribute(&dir, "temp") {
-                    Ok(Some(raw)) => {
-                        if let Ok(millideg) = raw.trim().parse::<i64>() {
-                            return TemperatureReading::valid(
-                                millideg as f64 / 1000.0,
-                                "linux.thermal_zone",
-                            );
-                        }
-                    }
-                    Err(e) if e.kind() == ErrorKind::PermissionDenied => saw_denied = true,
-                    _ => {}
-                }
-            }
-        }
+    if let Some(reading) = fallback {
+        return reading;
     }
     if saw_denied {
         TemperatureReading::missing(
@@ -527,6 +517,39 @@ pub(super) fn external_cpu_busy(before: &CpuSample, after: &CpuSample) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_temperature_takes_precedence_over_generic_acpi() {
+        let directory = tempfile::tempdir().unwrap();
+        let hwmon = directory.path().join("hwmon");
+        let thermal = directory.path().join("thermal");
+        for (root, device, label, name, input, value) in [
+            (&hwmon, "hwmon0", "name", "acpitz", "temp1_input", "30000"),
+            (&hwmon, "hwmon1", "name", "coretemp", "temp1_input", "55000"),
+            (
+                &thermal,
+                "thermal_zone0",
+                "type",
+                "x86_pkg_temp",
+                "temp",
+                "54000",
+            ),
+        ] {
+            let path = root.join(device);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join(label), name).unwrap();
+            fs::write(path.join(input), value).unwrap();
+        }
+        assert_eq!(read_temperature(&hwmon, &thermal).value_c, Some(55.0));
+
+        fs::remove_file(hwmon.join("hwmon1/temp1_input")).unwrap();
+        let reading = read_temperature(&hwmon, &thermal);
+        assert_eq!(reading.value_c, Some(54.0));
+        assert_eq!(reading.source, "linux.thermal_zone");
+
+        fs::remove_file(thermal.join("thermal_zone0/temp")).unwrap();
+        assert_eq!(read_temperature(&hwmon, &thermal).value_c, Some(30.0));
+    }
 
     #[test]
     fn battery_power_uses_sysfs_units_and_requires_known_direction() {
